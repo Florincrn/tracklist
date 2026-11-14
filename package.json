@@ -1,0 +1,17 @@
+{
+  "name": "tracklist",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Aplicatie locala: taskuri, finante, timer",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js --open",
+    "test": "node tests/run-all.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.10.0"
+  }
+}
