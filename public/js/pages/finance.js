@@ -73,7 +73,7 @@ function recurringCard() {
     ${list.length ? list.map((r) => `
       <div class="row" data-rec="${r.id}">
         <span class="tx-icon" style="color:${r.type === 'income' ? 'var(--good)' : catColor(r.category_id)}">${icon(r.type === 'income' ? 'arrow-down-left' : catIcon(catName(r.category_id)))}</span>
-        <div class="grow"><div class="title">${esc(r.note || catName(r.category_id))}</div><div class="meta">În fiecare lună, ziua ${r.day}</div></div>
+        <div class="grow"><div class="title">${esc(r.note || catName(r.category_id))}</div><div class="meta">În fiecare lună, ziua ${Number(r.day)}</div></div>
         <div class="amount num ${r.type === 'income' ? 'good' : ''}">${r.type === 'income' ? '+' : '−'}${ron(r.amount)}</div>
         <div class="row-actions"><button class="icon-btn danger" data-act="rec-del" title="Șterge">${icon('trash')}</button></div>
       </div>`).join('') : `<div class="empty">${icon('repeat')}Chirie, abonamente, salariu: adaugă-le o dată, apar automat lunar.</div>`}
@@ -137,7 +137,7 @@ export function render() {
 function budgetModal(c) {
   openModal({
     title: `Buget lunar: ${c.name}`,
-    fields: `<div class="field"><label for="f-b">Buget (RON, 0 = fără buget)</label><input class="input num" id="f-b" name="budget" type="number" min="0" step="1" value="${c.budget || ''}"></div>`,
+    fields: `<div class="field"><label for="f-b">Buget (RON, 0 = fără buget)</label><input class="input num" id="f-b" name="budget" type="number" min="0" step="1" value="${Number(c.budget) || ''}"></div>`,
     onSubmit: (f) => mutate('PATCH', `/api/categories/${c.id}`, { budget: Number(f.budget) || 0 }),
   });
 }

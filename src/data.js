@@ -22,7 +22,8 @@ function columns(db, table) {
 }
 
 // Inlocuieste toate datele cu cele din fisier. Totul intr-o tranzactie: ori merge tot, ori nimic.
-function importAll(db, payload) {
+// cleanRow(table, row) valideaza fiecare rand (aceleasi reguli ca API-ul); intoarce null ca sa-l sara.
+function importAll(db, payload, cleanRow) {
   if (!payload || payload.app !== 'tracklist' || typeof payload.data !== 'object') {
     throw Object.assign(new Error('Fișierul nu este un export Tracklist'), { status: 400 });
   }
@@ -33,12 +34,19 @@ function importAll(db, payload) {
     for (const t of TABLES) {
       const rows = Array.isArray(payload.data[t]) ? payload.data[t] : [];
       const cols = columns(db, t);
-      for (const row of rows) {
-        if (!row || typeof row !== 'object') continue;
+      for (const [i, raw] of rows.entries()) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        let row;
+        try {
+          row = cleanRow(t, raw);
+        } catch (e) {
+          throw Object.assign(new Error(`${t}, rândul ${i + 1}: ${e.message}`), { status: 400 });
+        }
+        if (!row) continue;
         const keys = Object.keys(row).filter((k) => cols.includes(k));
         if (!keys.length) continue;
         db.prepare(`INSERT INTO ${t}(${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`)
-          .run(...keys.map((k) => (row[k] === undefined ? null : row[k])));
+          .run(...keys.map((k) => row[k]));
       }
       counts[t] = rows.length;
     }

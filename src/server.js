@@ -34,6 +34,22 @@ const FIELDS = {
   habits: { name: 'str!' },
 };
 
+// Setari permise si valoarea maxima (minim 1)
+const LIMITS = { pomo_focus: 180, pomo_break: 60, pomo_long: 90, pomo_every: 12 };
+
+// Coloane in plus fata de FIELDS, prezente doar in exporturi (id-uri, marcaje de timp etc.)
+const IMPORT_EXTRA = {
+  tasks: { id: 'posint!', completed_at: 'ts?', created_at: 'ts?', spawned: 'bool' },
+  time_entries: { id: 'posint!', created_at: 'ts?' },
+  categories: { id: 'posint!' },
+  transactions: { id: 'posint!', recurring_id: 'int?' },
+  recurring: { id: 'posint!', last_month: 'month?' },
+  goals: { id: 'posint!' },
+  videos: { id: 'posint!', created_at: 'ts?' },
+  habits: { id: 'posint!', created_at: 'ts?' },
+  habit_logs: { habit_id: 'posint!', day: 'date!' },
+};
+
 class HttpError extends Error {
   constructor(status, msg) { super(msg); this.status = status; }
 }
@@ -71,6 +87,16 @@ function coerce(key, rule, v) {
     if (!ok) throw new HttpError(400, `Dată invalidă la "${key}"`);
     return s;
   }
+  if (base === 'ts') {
+    const s = String(v);
+    if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z?$/.test(s)) throw new HttpError(400, `Dată/oră invalidă la "${key}"`);
+    return s;
+  }
+  if (base === 'month') {
+    const s = String(v);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(s)) throw new HttpError(400, `Lună invalidă la "${key}"`);
+    return s;
+  }
   if (base.startsWith('enum')) {
     const opts = base.split(':')[1].split(',');
     if (!opts.includes(v)) throw new HttpError(400, `Valoare invalidă la "${key}"`);
@@ -87,6 +113,24 @@ function clean(table, body, partial) {
     else if (!partial && rule.includes('!')) throw new HttpError(400, `Câmpul "${key}" este obligatoriu`);
   }
   if (!Object.keys(out).length) throw new HttpError(400, 'Nimic de salvat');
+  return out;
+}
+
+// Valideaza un rand din fisierul de import cu aceleasi reguli ca API-ul. null = rand ignorat.
+function cleanImportRow(table, row) {
+  if (table === 'settings') {
+    const max = LIMITS[row.key];
+    if (!max) return null; // setarile necunoscute se ignora
+    const n = Number(row.value);
+    if (!Number.isInteger(n) || n < 1 || n > max) throw new HttpError(400, `Valoare invalidă pentru ${row.key} (1-${max})`);
+    return { key: row.key, value: String(n) };
+  }
+  const spec = { ...(FIELDS[table] || {}), ...IMPORT_EXTRA[table] };
+  const out = {};
+  for (const [key, rule] of Object.entries(spec)) {
+    if (key in row) out[key] = coerce(key, rule, row[key]);
+    else if (rule.includes('!')) throw new HttpError(400, `Câmpul "${key}" este obligatoriu`);
+  }
   return out;
 }
 
@@ -168,7 +212,6 @@ async function api(req, res, parts) {
   if (table === 'state' && m === 'GET') return state();
   if (table === 'settings' && m === 'PUT') {
     const body = await readBody(req);
-    const LIMITS = { pomo_focus: 180, pomo_break: 60, pomo_long: 90, pomo_every: 12 };
     const rows = Object.entries(body).map(([k, v]) => {
       if (!LIMITS[k]) throw new HttpError(400, `Setare necunoscută: ${k}`);
       const n = Number(v);
@@ -192,7 +235,7 @@ async function api(req, res, parts) {
   if (table === 'import' && m === 'POST') {
     const payload = await readBody(req, 20_000_000);
     const safety = backup(db, BACKUPS, { force: true, tag: 'inainte-import' });
-    return { imported: importAll(db, payload), backup: safety };
+    return { imported: importAll(db, payload, cleanImportRow), backup: safety };
   }
   if (table === 'wipe' && m === 'POST') {
     const { module } = await readBody(req);

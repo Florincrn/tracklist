@@ -80,7 +80,7 @@ function editor(v) {
         <div class="field"><label for="e-status">Status</label><select class="input" id="e-status" name="status">${optionList(STATUS, v.status)}</select></div>
         <div class="field"><label for="e-plat">Platformă</label><select class="input" id="e-plat" name="platform">${optionList(PLATFORM, v.platform)}</select></div>
         <div class="field"><label for="e-date">Dată publicare</label><input class="input" type="date" id="e-date" name="date" value="${esc(v.date || '')}"></div>
-        <div class="field"><label for="e-dur">Durată estimată (secunde)</label><input class="input num" type="number" min="1" max="3600" id="e-dur" name="duration" value="${v.duration || ''}" placeholder="ex. 45"></div>
+        <div class="field"><label for="e-dur">Durată estimată (secunde)</label><input class="input num" type="number" min="1" max="3600" id="e-dur" name="duration" value="${Number(v.duration) || ''}" placeholder="ex. 45"></div>
       </div>
       <div class="card">
         <div class="card-head"><h2>Checklist producție</h2><span class="muted num">${checkCount(v)}/4</span></div>

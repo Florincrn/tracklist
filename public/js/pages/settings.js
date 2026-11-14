@@ -145,7 +145,7 @@ function catModal(c = {}) {
     title: c.id ? 'Editează categoria' : 'Categorie nouă',
     fields: `<div class="form-grid">
       <div class="field"><label for="c-n">Nume</label><input class="input" id="c-n" name="name" maxlength="60" value="${esc(c.name || '')}"></div>
-      <div class="field"><label for="c-b">Buget lunar (RON)</label><input class="input num" id="c-b" name="budget" type="number" min="0" step="1" value="${c.budget || ''}" placeholder="0 = fără"></div></div>`,
+      <div class="field"><label for="c-b">Buget lunar (RON)</label><input class="input num" id="c-b" name="budget" type="number" min="0" step="1" value="${Number(c.budget) || ''}" placeholder="0 = fără"></div></div>`,
     onSubmit: (f) => {
       if (!f.name.trim()) throw new Error('Scrie un nume');
       const body = { name: f.name, budget: Number(f.budget) || 0 };

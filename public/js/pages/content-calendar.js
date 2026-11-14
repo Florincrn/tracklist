@@ -35,7 +35,7 @@ export function render() {
           return `
           <div class="cal-day ${d.slice(0, 7) !== month ? 'out' : ''} ${d === t0 ? 'is-today' : ''}" data-drop-day="${d}" data-day="${d}">
             <div class="cal-num">${Number(d.slice(8))}</div>
-            ${vids.map((v) => `<a class="cal-chip st-${v.status}" href="#/content/${v.id}" draggable="true" data-video="${v.id}" title="${esc(v.title)} · ${statusLabel(v.status)}">${esc(v.title)}</a>`).join('')}
+            ${vids.map((v) => `<a class="cal-chip st-${esc(v.status)}" href="#/content/${Number(v.id)}" draggable="true" data-video="${Number(v.id)}" title="${esc(v.title)} · ${statusLabel(v.status)}">${esc(v.title)}</a>`).join('')}
           </div>`;
         }).join('')}
       </div>
