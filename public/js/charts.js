@@ -1,10 +1,10 @@
-// Grafice SVG simple, fara biblioteci (merg offline).
-import { esc, ron } from './core.js';
+// Zero-dependency offline SVG charts.
+import { esc, money } from './core.js';
 
 export const PALETTE = ['#6b93ff', '#3ecf8e', '#f5b84a', '#c08cff', '#ff8a7a', '#4fd1e0', '#e6a1d0', '#a3b0c2'];
 export const colorAt = (i) => PALETTE[i % PALETTE.length];
 
-// Donut cu segmente; items: [{value, color}]
+// Segmented donut chart; items: [{value, color}]
 export function donut(items, centerTop, centerValue) {
   const R = 80;
   const C = 2 * Math.PI * R;
@@ -28,7 +28,7 @@ export function donut(items, centerTop, centerValue) {
   </svg>`;
 }
 
-// Curba neteda monotona (Fritsch-Carlson): nu depaseste valorile reale
+// Monotone cubic spline (Fritsch-Carlson): smooth without overshooting actual values
 function smooth(pts) {
   const n = pts.length;
   if (n < 2) return '';
@@ -57,7 +57,7 @@ function smooth(pts) {
   return d;
 }
 
-// Grafic arie; points: [{label, value}]
+// Area chart; points: [{label, value}]
 export function areaChart(points, { height = 220 } = {}) {
   const W = 720;
   const H = height;
@@ -70,8 +70,8 @@ export function areaChart(points, { height = 220 } = {}) {
   min -= span * 0.08; max += span * 0.08;
   const x = (i) => pad.l + (i * (W - pad.l - pad.r)) / Math.max(1, points.length - 1);
   const y = (v) => pad.t + (1 - (v - min) / (max - min)) * (H - pad.t - pad.b);
-  if (!points.length) return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Istoric sold"></svg>`;
-  if (points.length === 1) points = [points[0], points[0]]; // linie plata
+  if (!points.length) return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Balance history"></svg>`;
+  if (points.length === 1) points = [points[0], points[0]];
   const pts = points.map((p, i) => [Number(x(i).toFixed(1)), Number(y(p.value).toFixed(1))]);
   const line = smooth(pts);
   const base = y(Math.max(min, 0));
@@ -82,9 +82,9 @@ export function areaChart(points, { height = 220 } = {}) {
   }).join('');
   const zero = min < 0 ? `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>` : '';
   const labels = points.map((p, i) => `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle'}">${esc(p.label)}</text>`).join('');
-  const dots = points.map((p, i) => `<circle cx="${pts[i][0]}" cy="${pts[i][1]}" r="9" fill="transparent"><title>${esc(p.label)}: ${esc(ron(p.value))}</title></circle>`).join('');
+  const dots = points.map((p, i) => `<circle cx="${pts[i][0]}" cy="${pts[i][1]}" r="9" fill="transparent"><title>${esc(p.label)}: ${esc(money(p.value))}</title></circle>`).join('');
   return `
-  <svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Istoric sold">
+  <svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Balance history">
     <defs>
       <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="#6b93ff" stop-opacity=".32"/>

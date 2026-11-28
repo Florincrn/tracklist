@@ -1,6 +1,6 @@
-// Backup al bazei de date (VACUUM INTO = copie consistenta).
-// Zilnice: tracklist-YYYY-MM-DD.db (ultimele 7). De siguranta, inainte de stergere/import:
-// tracklist-YYYY-MM-DD_HHMMSS_<motiv>.db (ultimele 10).
+// Consistent SQLite backups via VACUUM INTO.
+// Daily backups: tracklist-YYYY-MM-DD.db (keeps latest 7).
+// Safety snapshots before wipe/import: tracklist-YYYY-MM-DD_HHMMSS_<reason>.db (keeps latest 10).
 const fs = require('fs');
 const path = require('path');
 const { localDate } = require('./db');

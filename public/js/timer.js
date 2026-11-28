@@ -1,4 +1,4 @@
-// Motor timer (Pomodoro + stopwatch). Starea traieste in localStorage ca sa supravietuiasca reload-ului.
+// Timer engine (Pomodoro + Stopwatch). State persists in localStorage across page reloads.
 import { S, mutate, setting, clock, esc, icon, localDate, toast } from './core.js';
 
 const KEY = 'tl.timer';
@@ -11,7 +11,7 @@ function load() {
 }
 let T = load();
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(T)); } catch { /* storage blocat */ }
+  try { localStorage.setItem(KEY, JSON.stringify(T)); } catch { /* storage blocked */ }
 }
 
 export const timer = {
@@ -46,7 +46,7 @@ export const timer = {
   },
   toggle() { T.running ? this.pause() : this.start(); },
 
-  // Opreste si salveaza timpul lucrat (daca e focus sau stopwatch)
+  // Stops and logs elapsed work time (focus or stopwatch >= 30s)
   async stop() {
     const sec = Math.round(this.elapsed() / 1000);
     const log = T.phase === 'focus' && sec >= 30;
@@ -85,32 +85,32 @@ export const timer = {
     T.taskId = taskId;
     if (T.phase !== 'focus') { T.phase = 'focus'; T.accum = 0; T.running = false; }
     this.start();
-    toast(`Timer pornit: ${this.taskTitle() || 'task'}`);
+    toast(`Timer started: ${this.taskTitle() || 'task'}`);
   },
 };
 
 async function logTime(seconds, kind, taskId) {
   const exists = taskId && S.data?.tasks.some((t) => t.id === taskId);
   try {
-    // Ziua in care a inceput sesiunea (o sesiune 23:50-00:20 ramane pe ziua de start)
+    // Attribute session to its start day (a 23:50–00:20 session counts on the day it started)
     const day = localDate(new Date(Date.now() - seconds * 1000));
     await mutate('POST', '/api/time_entries', { seconds, kind, day, task_id: exists ? taskId : null });
-  } catch { /* toast deja afisat */ }
+  } catch { /* error toast already shown */ }
 }
 
 function emit() { listeners.forEach((fn) => fn()); }
 
-// Mai multe tab-uri: preia starea scrisa de alt tab (evita dubla inregistrare)
+// Sync state across multiple open tabs to prevent double-logging
 window.addEventListener('storage', (e) => {
   if (e.key === KEY) { T = load(); emit(); }
 });
 
-// Verifica finalul fazei Pomodoro
+// Check Pomodoro phase completion
 async function tick() {
   if (T.running && T.mode === 'pomodoro') {
     const target = timer.target();
     if (timer.elapsed() >= target) {
-      // Plafon target+15min: PC-ul adormit nu inregistreaza ore false
+      // Cap at target + 15 min so a sleeping PC doesn't log phantom hours
       const elapsedNow = Math.min(timer.elapsed(), target + 15 * 60000);
       const wasFocus = T.phase === 'focus';
       if (wasFocus) {
@@ -119,16 +119,15 @@ async function tick() {
         T.accum = 0;
         T.startedAt = Date.now();
         save();
-        // Timpul real lucrat (focusul poate fi scurtat in timpul sesiunii)
         await logTime(Math.round(elapsedNow / 1000), 'focus', T.taskId);
-        notify('Sesiune terminată', 'Ia o pauză scurtă.');
+        notify('Focus session complete', 'Take a short break.');
       } else {
         T.phase = 'focus';
         T.accum = 0;
         T.running = false;
         T.startedAt = null;
         save();
-        notify('Pauza s-a terminat', 'Gata de o nouă sesiune.');
+        notify('Break finished', 'Ready for your next focus session.');
       }
     }
   }
@@ -143,7 +142,7 @@ function notify(title, body) {
   beep();
   toast(title);
   if ('Notification' in window && Notification.permission === 'granted') {
-    try { new Notification(title, { body }); } catch { /* ignorat */ }
+    try { new Notification(title, { body }); } catch { /* ignored */ }
   }
 }
 function beep() {
@@ -160,10 +159,10 @@ function beep() {
       o.start(ctx.currentTime + t);
       o.stop(ctx.currentTime + t + 0.22);
     });
-  } catch { /* audio indisponibil */ }
+  } catch { /* audio unavailable */ }
 }
 
-// Bara fixa de jos
+// Persistent bottom timer bar
 export function mountTimerBar(el) {
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-t]');
@@ -178,23 +177,23 @@ export function mountTimerBar(el) {
   let lastKey = null;
   const draw = () => {
     const st = timer.state;
-    // Redeseneaza pagina doar cand se schimba starea (ex. iconita "ruleaza" pe randul taskului)
+    // Re-render current page only when timer state transitions (e.g. active pulse icon on a task)
     const key = `${st.running}|${st.taskId}|${st.mode}|${st.phase}`;
     if (lastKey !== null && key !== lastKey) S.rerender();
     lastKey = key;
     const active = st.running || timer.elapsed() > 0;
-    const label = st.mode === 'pomodoro' ? (st.phase === 'focus' ? 'Focus' : 'Pauză') : 'Cronometru';
+    const label = st.mode === 'pomodoro' ? (st.phase === 'focus' ? 'Focus' : 'Break') : 'Stopwatch';
     const task = timer.taskTitle();
     el.className = `timerbar ${st.running ? 'running' : ''} ${st.phase === 'break' ? 'break' : ''}`;
     const html = `
       <span class="chip ${st.phase === 'break' ? 'good' : 'accent'}">${icon(st.mode === 'pomodoro' ? 'timer' : 'clock-clockwise')}${label}</span>
       <span class="t-time">${timer.display()}</span>
-      <span class="t-info">${task ? `<b>${esc(task)}</b>` : (active ? 'Fără task' : 'Pornește timerul de aici sau de pe un task')}</span>
-      <button class="icon-btn play" data-t="toggle" title="${st.running ? 'Pauză' : 'Start'}">${icon(st.running ? 'pause' : 'play')}</button>
-      ${st.mode === 'pomodoro' ? `<button class="icon-btn" data-t="skip" title="Sari peste fază">${icon('skip-forward')}</button>` : ''}
-      <button class="icon-btn" data-t="stop" title="Oprește și salvează" ${active ? '' : 'disabled'}>${icon('stop')}</button>
-      <button class="icon-btn" data-t="focus" title="Mod Focus">${icon('corners-out')}</button>
-      <a class="icon-btn" href="#/timer" title="Deschide Timer">${icon('arrow-square-out')}</a>`;
+      <span class="t-info">${task ? `<b>${esc(task)}</b>` : (active ? 'No task linked' : 'Start the timer here or from any task')}</span>
+      <button class="icon-btn play" data-t="toggle" title="${st.running ? 'Pause' : 'Start'}">${icon(st.running ? 'pause' : 'play')}</button>
+      ${st.mode === 'pomodoro' ? `<button class="icon-btn" data-t="skip" title="Skip phase">${icon('skip-forward')}</button>` : ''}
+      <button class="icon-btn" data-t="stop" title="Stop and save" ${active ? '' : 'disabled'}>${icon('stop')}</button>
+      <button class="icon-btn" data-t="focus" title="Focus Mode">${icon('corners-out')}</button>
+      <a class="icon-btn" href="#/timer" title="Open Timer">${icon('arrow-square-out')}</a>`;
     if (html !== lastHtml) { el.innerHTML = html; lastHtml = html; }
     document.title = active ? `${timer.display()} · ${label}` : 'Tracklist';
   };

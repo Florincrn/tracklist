@@ -1,4 +1,4 @@
-// E2E: Tasks, Azi, Timer, bara de timer si Mod Focus — prin UI real (puppeteer) + verificare stare server.
+// E2E: Tasks, Today, Timer, bottom timer bar, and Focus Mode via real UI + server state verification.
 import { startServer, openBrowser, run, assert, sleep, go, modalOpen, modalError } from './helpers.mjs';
 
 const srv = await startServer(4511);
@@ -8,7 +8,7 @@ let failed = 1;
 const state = async () => (await srv.api('GET', '/api/state')).json;
 const addDays = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); const x = new Date(y, m - 1, d + n); const p = (v) => String(v).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`; };
 const byTitle = (s, t) => s.tasks.filter((x) => x.title === t);
-const one = (s, t) => { const l = byTitle(s, t); assert(l.length === 1, `aștept 1 task „${t}”, am ${l.length}`); return l[0]; };
+const one = (s, t) => { const l = byTitle(s, t); assert(l.length === 1, `expected 1 task "${t}", found ${l.length}`); return l[0]; };
 
 async function reload() { await page.reload({ waitUntil: 'networkidle0' }); await sleep(200); }
 async function visibleTitles() {
@@ -22,11 +22,10 @@ async function rowId(title) {
 }
 async function act(title, a, wait = 350) {
   const id = await rowId(title);
-  assert(id, `rândul „${title}” lipsește din DOM`);
+  assert(id, `row "${title}" missing from DOM`);
   await page.click(`#page .row[data-id="${id}"] > * [data-act="${a}"], #page .row[data-id="${id}"] > [data-act="${a}"]`);
   await sleep(wait);
 }
-// Seteaza campuri din modal (date via value, restul tastat)
 async function setModal(values) {
   await page.waitForSelector('dialog#modal[open]');
   for (const [name, value] of Object.entries(values)) {
@@ -56,69 +55,67 @@ const barText = (sel) => page.$eval(`#timerbar ${sel}`, (e) => e.textContent.tri
 
 try {
   ({ browser, page, consoleErrors } = await openBrowser(srv.base));
-  page.on('dialog', (d) => d.dismiss()); // notificari / alerte neasteptate
+  page.on('dialog', (d) => d.dismiss());
   const T0 = (await state()).today;
-  const findings = [];
 
-  failed = await run('tasks / azi / timer', [
-    ['1. quick add pe Tasks (Enter) -> due azi', async () => {
+  failed = await run('tasks / today / timer', [
+    ['1. quick add on Tasks (Enter) sets due date to today', async () => {
       await go(page, '#/tasks');
       await quickAdd('Alpha');
-      assert((await visibleTitles()).includes('Alpha'), 'Alpha nu apare în listă');
+      assert((await visibleTitles()).includes('Alpha'), 'Alpha missing from list');
       const a = one(await state(), 'Alpha');
-      assert(a.due === T0, `due=${a.due}, aștept ${T0}`);
+      assert(a.due === T0, `due=${a.due}, expected ${T0}`);
       const val = await page.$eval('#page [data-quick] input', (e) => e.value);
-      assert(val === '', `inputul nu s-a golit: "${val}"`);
+      assert(val === '', `input did not clear: "${val}"`);
     }],
-    ['1b. quick add: Enter dublu rapid nu creează duplicate', async () => {
+    ['1b. quick add: double Enter does not create duplicates', async () => {
       await page.click('#page [data-quick] input');
       await page.type('#page [data-quick] input', 'Dup');
       await page.keyboard.press('Enter');
       await page.keyboard.press('Enter');
       await sleep(600);
       const n = byTitle(await state(), 'Dup').length;
-      if (n !== 1) findings.push(`quick add dublu: ${n} taskuri „Dup”`);
-      assert(n === 1, `Enter dublu a creat ${n} taskuri`);
+      assert(n === 1, `double Enter created ${n} tasks`);
     }],
-    ['2. „Task nou”: titlu gol -> eroare, modal rămâne deschis', async () => {
+    ['2. New task modal rejects empty title and stays open', async () => {
       await page.click('#page [data-act-page="new"]');
       await setModal({ title: '' });
       await submitModal();
-      assert(await modalOpen(page), 'modalul s-a închis');
-      assert((await modalError(page)).includes('Scrie un titlu'), `eroare: ${await modalError(page)}`);
+      assert(await modalOpen(page), 'modal closed unexpectedly');
+      assert((await modalError(page)).includes('Enter a title'), `error: ${await modalError(page)}`);
     }],
-    ['2b. „Task nou”: toate câmpurile se salvează', async () => {
+    ['2b. New task modal persists all fields', async () => {
       const due = addDays(T0, 3);
       await setModal({ title: 'Beta', priority: 2, due, label: 'work', recurrence: 'weekly' });
       await submitModal();
-      assert(!(await modalOpen(page)), 'modalul nu s-a închis');
+      assert(!(await modalOpen(page)), 'modal did not close');
       const b = one(await state(), 'Beta');
       assert(b.priority === 2 && b.due === due && b.label === 'work' && b.recurrence === 'weekly', JSON.stringify(b));
-      assert((await visibleTitles()).includes('Beta'), 'Beta lipsește din DOM');
+      assert((await visibleTitles()).includes('Beta'), 'Beta missing from DOM');
     }],
-    ['3. editare cu creionul, persistă după reload', async () => {
+    ['3. editing a task persists across reload', async () => {
       await act('Beta', 'edit');
       const cur = await page.$eval('dialog#modal [name="title"]', (e) => e.value);
-      assert(cur === 'Beta', `modal precompletat greșit: ${cur}`);
+      assert(cur === 'Beta', `prefilled title wrong: ${cur}`);
       await setModal({ title: 'Beta2', priority: 0, label: 'work' });
       await submitModal();
       await reload();
-      assert((await visibleTitles()).includes('Beta2'), 'Beta2 lipsește după reload');
+      assert((await visibleTitles()).includes('Beta2'), 'Beta2 missing after reload');
       const b = one(await state(), 'Beta2');
       assert(b.priority === 0 && b.recurrence === 'weekly' && b.label === 'work', JSON.stringify(b));
     }],
-    ['4. bifează / debifează', async () => {
+    ['4. toggle complete / incomplete', async () => {
       await act('Alpha', 'toggle');
       let a = one(await state(), 'Alpha');
-      assert(a.done === 1 && a.completed_at, 'Alpha nu e done');
-      assert(!(await visibleTitles()).includes('Alpha'), 'Alpha încă vizibil în Active');
+      assert(a.done === 1 && a.completed_at, 'Alpha not done');
+      assert(!(await visibleTitles()).includes('Alpha'), 'Alpha still visible in Active');
       await page.click('#page [data-filter="done"]'); await sleep(200);
-      assert((await visibleTitles()).includes('Alpha'), 'Alpha lipsește din Făcute');
+      assert((await visibleTitles()).includes('Alpha'), 'Alpha missing in Completed');
       await act('Alpha', 'toggle');
       a = one(await state(), 'Alpha');
-      assert(a.done === 0 && !a.completed_at, 'Alpha nu s-a debifat');
+      assert(a.done === 0 && !a.completed_at, 'Alpha did not uncheck');
     }],
-    ['4b. filtre Active/Azi/Întârziate/Fără dată/Făcute + etichetă', async () => {
+    ['4b. filters (Active/Today/Overdue/No date/Completed) + label filter', async () => {
       await srv.api('POST', '/api/tasks', { title: 'Old', due: addDays(T0, -3), label: 'home' });
       await srv.api('POST', '/api/tasks', { title: 'NoDate' });
       await srv.api('POST', '/api/tasks', { title: 'DoneX', done: true });
@@ -126,8 +123,8 @@ try {
       const check = async (f, must, mustNot) => {
         await page.click(`#page [data-filter="${f}"]`); await sleep(200);
         const v = await visibleTitles();
-        for (const m of must) assert(v.includes(m), `filtru ${f}: lipsește ${m} (am ${v})`);
-        for (const m of mustNot) assert(!v.includes(m), `filtru ${f}: nu trebuia ${m}`);
+        for (const m of must) assert(v.includes(m), `filter ${f}: missing ${m} (got ${v})`);
+        for (const m of mustNot) assert(!v.includes(m), `filter ${f}: unexpected ${m}`);
       };
       await check('open', ['Alpha', 'Beta2', 'Old', 'NoDate'], ['DoneX']);
       await check('today', ['Alpha', 'Old'], ['Beta2', 'NoDate', 'DoneX']);
@@ -137,57 +134,54 @@ try {
       await page.click('#page [data-filter="open"]'); await sleep(200);
       await page.click('#page [data-label="work"]'); await sleep(200);
       let v = await visibleTitles();
-      assert(v.length === 1 && v[0] === 'Beta2', `chip work: ${v}`);
+      assert(v.length === 1 && v[0] === 'Beta2', `work chip: ${v}`);
       await page.click('#page [data-label="work"]'); await sleep(200);
       v = await visibleTitles();
-      assert(v.includes('Alpha') && v.includes('Old'), 'chip work nu se dezactivează');
+      assert(v.includes('Alpha') && v.includes('Old'), 'work chip did not toggle off');
     }],
-    ['5. subtaskuri: add, expand/collapse, toggle, delete', async () => {
+    ['5. subtasks: add, auto-expand, toggle, delete, collapse', async () => {
       await act('Alpha', 'add-sub');
       await setModal({ title: 'Sub1' });
       await submitModal();
-      // dupa adaugare, lista ar trebui sa fie expandata
       const expandedNow = (await visibleTitles()).includes('Sub1');
-      if (!expandedNow) findings.push('după add-sub, lista de subtaskuri nu e expandată (expanded.add după rerender)');
       await act('Alpha', 'add-sub');
       await setModal({ title: 'Sub2' });
       await submitModal();
       let s = await state();
       const alpha = one(s, 'Alpha');
-      assert(one(s, 'Sub1').parent_id === alpha.id && one(s, 'Sub2').parent_id === alpha.id, 'parent_id greșit');
+      assert(one(s, 'Sub1').parent_id === alpha.id && one(s, 'Sub2').parent_id === alpha.id, 'wrong parent_id');
       if (!(await visibleTitles()).includes('Sub1')) await act('Alpha', 'expand');
-      assert((await visibleTitles()).includes('Sub2'), 'subtaskurile nu se văd după expand');
+      assert((await visibleTitles()).includes('Sub2'), 'subtasks not visible');
       await act('Sub1', 'toggle');
-      assert(one(await state(), 'Sub1').done === 1, 'Sub1 nu e done');
+      assert(one(await state(), 'Sub1').done === 1, 'Sub1 not done');
       const chip = await page.$eval(`#page .row[data-id="${alpha.id}"] [data-act="expand"]`, (e) => e.textContent.trim());
       assert(chip.includes('1/2'), `chip: ${chip}`);
       await act('Sub2', 'delete');
       await confirmYes();
       s = await state();
-      assert(!byTitle(s, 'Sub2').length, 'Sub2 nu s-a șters');
+      assert(!byTitle(s, 'Sub2').length, 'Sub2 not deleted');
       await act('Alpha', 'expand');
-      assert(!(await visibleTitles()).includes('Sub1'), 'collapse nu ascunde');
+      assert(!(await visibleTitles()).includes('Sub1'), 'collapse did not hide subtasks');
       await act('Alpha', 'expand');
-      assert(!expandedNow ? true : true, '');
-      if (!expandedNow) throw new Error('lista nu se expandează automat după adăugarea primului subtask');
+      if (!expandedNow) throw new Error('subtask list did not auto-expand after adding first subtask');
     }],
-    ['6. ștergere cu confirmare (anulează / confirmă) + cascade', async () => {
+    ['6. delete with confirmation (Cancel / Esc / Delete) + cascade', async () => {
       const p = (await srv.api('POST', '/api/tasks', { title: 'DelMe' })).json;
       await srv.api('POST', '/api/tasks', { title: 'DelSub', parent_id: p.id });
       await reload();
       await act('DelMe', 'delete');
       await confirmNo();
-      assert(byTitle(await state(), 'DelMe').length === 1, 'Anulează a șters');
+      assert(byTitle(await state(), 'DelMe').length === 1, 'Cancel deleted task');
       await act('DelMe', 'delete');
       await page.keyboard.press('Escape'); await sleep(200);
-      assert(byTitle(await state(), 'DelMe').length === 1, 'Esc a șters');
+      assert(byTitle(await state(), 'DelMe').length === 1, 'Esc deleted task');
       await act('DelMe', 'delete');
       await confirmYes();
       const s = await state();
-      assert(!byTitle(s, 'DelMe').length && !byTitle(s, 'DelSub').length, 'nu s-a șters cu tot cu subtask');
-      assert(!(await visibleTitles()).includes('DelMe'), 'DelMe încă în DOM');
+      assert(!byTitle(s, 'DelMe').length && !byTitle(s, 'DelSub').length, 'task + subtask not deleted');
+      assert(!(await visibleTitles()).includes('DelMe'), 'DelMe still in DOM');
     }],
-    ['7. recurent zilnic -> apare următoarea apariție mâine', async () => {
+    ['7. daily recurring task spawns next occurrence tomorrow', async () => {
       await srv.api('POST', '/api/tasks', { title: 'Daily', recurrence: 'daily', due: T0 });
       await reload();
       await act('Daily', 'toggle');
@@ -196,96 +190,93 @@ try {
       const open = l.filter((t) => !t.done);
       assert(l.length === 2 && open.length === 1 && open[0].due === addDays(T0, 1) && open[0].recurrence === 'daily', JSON.stringify(l));
     }],
-    ['7b. recurent: debifare + rebifare nu dublează apariția', async () => {
+    ['7b. recurring: unchecking + rechecking does not spawn duplicates', async () => {
       await page.click('#page [data-filter="done"]'); await sleep(200);
-      await act('Daily', 'toggle'); // debifeaza
+      await act('Daily', 'toggle');
       await page.click('#page [data-filter="open"]'); await sleep(200);
       const doneId = (await state()).tasks.find((t) => t.title === 'Daily' && t.due === T0).id;
       await page.click(`#page .row[data-id="${doneId}"] [data-act="toggle"]`); await sleep(350);
       const open = byTitle(await state(), 'Daily').filter((t) => !t.done);
-      if (open.length !== 1) findings.push(`recurent rebifat: ${open.length} apariții deschise`);
-      assert(open.length === 1, `${open.length} apariții viitoare deschise (duplicat)`);
+      assert(open.length === 1, `${open.length} future occurrences spawned (duplicate)`);
     }],
-    ['8. Azi: întârziate, „Mută pe azi”, „Mută toate pe azi”, badge', async () => {
+    ['8. Today: overdue section, Move to today, Move all to today, nav badge', async () => {
       await srv.api('POST', '/api/tasks', { title: 'Late1', due: addDays(T0, -2) });
       await srv.api('POST', '/api/tasks', { title: 'Late2', due: addDays(T0, -5) });
-      await go(page, '#/azi'); await reload();
-      const badge = async () => Number(await page.$eval('#nav a[href="#/azi"] .badge', (e) => e.textContent).catch(() => 0));
+      await go(page, '#/today'); await reload();
+      const badge = async () => Number(await page.$eval('#nav a[href="#/today"] .badge', (e) => e.textContent).catch(() => 0));
       const expBadge = (s) => s.tasks.filter((t) => !t.done && !t.parent_id && t.due && t.due <= T0).length;
       let s = await state();
       const ov = s.tasks.filter((t) => !t.done && !t.parent_id && t.due && t.due < T0).length;
       const label = await page.$eval('#page .section-label .bad', (e) => e.textContent);
-      assert(label.includes('Rămase din zilele trecute') && label.includes(`(${ov})`), `label: ${label}, aștept ${ov}`);
+      assert(label.includes('Carried over from earlier') && label.includes(`(${ov})`), `label: ${label}, expected ${ov}`);
       assert(await badge() === expBadge(s), `badge ${await badge()} vs ${expBadge(s)}`);
       await act('Late1', 'to-today');
-      assert(one(await state(), 'Late1').due === T0, 'Late1 nu e mutat');
+      assert(one(await state(), 'Late1').due === T0, 'Late1 not moved');
       await page.click('#page [data-act-page="rollover"]'); await sleep(500);
       s = await state();
-      assert(!s.tasks.some((t) => !t.done && !t.parent_id && t.due && t.due < T0), 'au rămas întârziate');
-      assert(one(s, 'Late2').due === T0 && one(s, 'Old').due === T0, 'rollover incomplet');
-      assert(!(await page.$('#page [data-act-page="rollover"]')), 'secțiunea întârziate încă vizibilă');
-      assert(await badge() === expBadge(s), `badge după rollover ${await badge()} vs ${expBadge(s)}`);
+      assert(!s.tasks.some((t) => !t.done && !t.parent_id && t.due && t.due < T0), 'overdue tasks remain');
+      assert(one(s, 'Late2').due === T0 && one(s, 'Old').due === T0, 'rollover incomplete');
+      assert(!(await page.$('#page [data-act-page="rollover"]')), 'overdue section still visible');
+      assert(await badge() === expBadge(s), `badge after rollover ${await badge()} vs ${expBadge(s)}`);
     }],
-    ['9. Azi quick add + card „Taskuri azi” x/y', async () => {
+    ['9. Today quick add + Tasks today stat counter x/y', async () => {
       const stat = () => page.$eval('#page .card.stat .value', (e) => e.textContent.replace(/\s+/g, ''));
       const before = await stat();
-      await quickAdd('AziTask');
-      assert(one(await state(), 'AziTask').due === T0, 'AziTask nu e pe azi');
+      await quickAdd('TodayTask');
+      assert(one(await state(), 'TodayTask').due === T0, 'TodayTask not due today');
       const [d0, n0] = before.split('/').map(Number);
       let [d1, n1] = (await stat()).split('/').map(Number);
       assert(d1 === d0 && n1 === n0 + 1, `stat ${before} -> ${d1}/${n1}`);
-      await act('AziTask', 'toggle');
+      await act('TodayTask', 'toggle');
       [d1, n1] = (await stat()).split('/').map(Number);
-      assert(d1 === d0 + 1 && n1 === n0 + 1, `după bifare: ${d1}/${n1}`);
-      assert((await page.$$eval('#page .section-label', (l) => l.map((x) => x.textContent).join('|'))).includes('Făcute azi'), 'lipsește „Făcute azi”');
+      assert(d1 === d0 + 1 && n1 === n0 + 1, `after check: ${d1}/${n1}`);
+      assert((await page.$$eval('#page .section-label', (l) => l.map((x) => x.textContent).join('|'))).includes('Done today'), 'missing Done today section');
     }],
-    ['10. timer: play pe task, numără, pauză/reluare, stop <30s nu loghează', async () => {
+    ['10. timer: start from task, tick, pause/resume, stop <30s does not log', async () => {
       await go(page, '#/tasks');
       await page.click('#page [data-filter="open"]'); await sleep(150);
       await act('Beta2', 'timer');
-      assert((await barText('.t-info b')) === 'Beta2', `bara: ${await barText('.t-info')}`);
+      assert((await barText('.t-info b')) === 'Beta2', `bar: ${await barText('.t-info')}`);
       const t1 = await barText('.t-time');
       await sleep(1600);
       const t2 = await barText('.t-time');
-      assert(t1 !== t2, `timpul nu curge (${t1})`);
-      assert((await timerLS()).running === true, 'nu rulează');
+      assert(t1 !== t2, `timer did not tick (${t1})`);
+      assert((await timerLS()).running === true, 'not running');
       const pulse = await page.$(`#page .row[data-id="${await rowId('Beta2')}"] .ph-pulse`);
-      assert(pulse, 'rândul nu arată indicatorul de rulare');
+      assert(pulse, 'row missing running pulse icon');
       await page.click('#timerbar [data-t="toggle"]'); await sleep(300);
-      assert((await timerLS()).running === false, 'pauza nu merge');
-      const stalePulse = await page.$(`#page .row[data-id="${await rowId('Beta2')}"] .ph-pulse`);
-      if (stalePulse) findings.push('după pauză din bară, rândul taskului arată încă „pulse” (stare veche, fără rerender)');
+      assert((await timerLS()).running === false, 'pause failed');
       const p1 = await barText('.t-time'); await sleep(1200);
-      assert(p1 === await barText('.t-time'), 'timpul curge în pauză');
+      assert(p1 === await barText('.t-time'), 'timer ticked while paused');
       await page.click('#timerbar [data-t="toggle"]'); await sleep(300);
-      assert((await timerLS()).running === true, 'reluarea nu merge');
+      assert((await timerLS()).running === true, 'resume failed');
       const n0 = (await state()).time.length;
       await page.click('#timerbar [data-t="stop"]'); await sleep(400);
-      assert((await state()).time.length === n0, 'a logat sub 30s');
-      assert((await timerLS()).running === false, 'nu s-a oprit');
+      assert((await state()).time.length === n0, 'logged session under 30s');
+      assert((await timerLS()).running === false, 'did not stop');
     }],
-    ['10b. stop după 90s loghează focus pe task', async () => {
+    ['10b. stop after 90s logs focus time on linked task', async () => {
       const id = one(await state(), 'Beta2').id;
       await setTimerLS(fresh({ accum: 90000, taskId: id }));
       await page.click('#timerbar [data-t="stop"]'); await sleep(500);
       const e = (await state()).time[0];
       assert(e && e.seconds === 90 && e.kind === 'focus' && e.task_id === id && e.day === T0, JSON.stringify(e));
     }],
-    ['10c. Cronometru: comutare + stop loghează stopwatch', async () => {
+    ['10c. Stopwatch: switch mode + stop logs stopwatch session', async () => {
       await go(page, '#/timer');
       await page.click('#page [data-mode="stopwatch"]'); await sleep(300);
-      assert((await timerLS()).mode === 'stopwatch', 'mod neschimbat');
-      assert((await barText('.chip')).includes('Cronometru'), 'bara nu arată Cronometru');
-      assert(!(await page.$('#timerbar [data-t="skip"]')), 'skip vizibil în cronometru');
+      assert((await timerLS()).mode === 'stopwatch', 'mode unchanged');
+      assert((await barText('.chip')).includes('Stopwatch'), 'bar missing Stopwatch label');
+      assert(!(await page.$('#timerbar [data-t="skip"]')), 'skip button visible in stopwatch');
       const ls = await timerLS();
       await setTimerLS({ ...ls, accum: 45000 });
       await page.click('#page [data-t="stop"]'); await sleep(500);
       const e = (await state()).time[0];
       assert(e.seconds === 45 && e.kind === 'stopwatch', JSON.stringify(e));
       await page.click('#page [data-mode="pomodoro"]'); await sleep(300);
-      assert((await timerLS()).mode === 'pomodoro', 'nu revine la pomodoro');
+      assert((await timerLS()).mode === 'pomodoro', 'did not switch back to pomodoro');
     }],
-    ['10d. Pomodoro: final de fază -> focus logat, trece pe pauză', async () => {
+    ['10d. Pomodoro: phase completion logs focus and enters Break', async () => {
       const id = one(await state(), 'Beta2').id;
       const n0 = (await state()).time.length;
       await page.evaluate((tid) => localStorage.setItem('tl.timer', JSON.stringify({ mode: 'pomodoro', phase: 'focus', running: true, startedAt: Date.now(), accum: 25 * 60000 - 1200, taskId: tid, cycles: 0 })), id);
@@ -296,70 +287,68 @@ try {
       assert(s.time[0].seconds === 1500 && s.time[0].kind === 'focus' && s.time[0].task_id === id, JSON.stringify(s.time[0]));
       const ls = await timerLS();
       assert(ls.phase === 'break' && ls.cycles === 1 && ls.running, JSON.stringify(ls));
-      assert((await barText('.chip')).includes('Pauză'), 'bara nu arată Pauză');
-      assert(await page.$eval('#timerbar', (e) => e.classList.contains('break')), 'lipsește clasa break');
+      assert((await barText('.chip')).includes('Break'), 'bar missing Break label');
+      assert(await page.$eval('#timerbar', (e) => e.classList.contains('break')), 'missing break class');
     }],
-    ['10e. „Sesiuni azi” listă + ștergere', async () => {
+    ['10e. Sessions today list + delete with confirmation', async () => {
       await setTimerLS(fresh());
       await go(page, '#/timer');
       const s = await state();
-      const today = s.time.filter((e) => e.day === T0);
+      const todayEntries = s.time.filter((e) => e.day === T0);
       const rows = await page.$$('#page [data-entry]');
-      assert(rows.length === today.length, `${rows.length} rânduri vs ${today.length}`);
-      const id = today[0].id;
+      assert(rows.length === todayEntries.length, `${rows.length} rows vs ${todayEntries.length}`);
+      const id = todayEntries[0].id;
       await page.click(`#page [data-entry="${id}"] [data-act="del-entry"]`); await sleep(300);
       await confirmNo();
-      assert((await state()).time.some((e) => e.id === id), 'Anulează a șters sesiunea');
+      assert((await state()).time.some((e) => e.id === id), 'Cancel deleted session');
       await page.click(`#page [data-entry="${id}"] [data-act="del-entry"]`);
       await confirmYes();
       const s2 = await state();
-      assert(!s2.time.some((e) => e.id === id), 'entry nu s-a șters');
-      assert((await page.$$('#page [data-entry]')).length === today.length - 1, 'DOM neactualizat');
+      assert(!s2.time.some((e) => e.id === id), 'session not deleted');
+      assert((await page.$$('#page [data-entry]')).length === todayEntries.length - 1, 'DOM not updated');
     }],
-    ['11. Setări pomodoro schimbă ținta timerului', async () => {
-      await go(page, '#/setari');
+    ['11. Settings Pomodoro intervals update timer target', async () => {
+      await go(page, '#/settings');
       await page.$eval('#s-pomo_focus', (e) => { e.value = ''; });
       await page.type('#s-pomo_focus', '10');
       await page.click('#page [data-pomo] button[type="submit"]'); await sleep(400);
-      assert((await state()).settings.pomo_focus === '10', 'setarea nu s-a salvat');
-      assert((await barText('.t-time')) === '10:00', `bara arată ${await barText('.t-time')}`);
+      assert((await state()).settings.pomo_focus === '10', 'setting not saved');
+      assert((await barText('.t-time')) === '10:00', `bar shows ${await barText('.t-time')}`);
       await go(page, '#/timer');
-      assert((await page.$eval('#page [data-time]', (e) => e.textContent)) === '10:00', 'pagina Timer nu arată 10:00');
-      assert((await page.$eval('#page p.muted', (e) => e.textContent)).includes('Focus 10 min'), 'textul nu reflectă setarea');
-      await page.$eval('#s-pomo_focus', () => {}).catch(() => {});
+      assert((await page.$eval('#page [data-time]', (e) => e.textContent)) === '10:00', 'Timer page does not show 10:00');
+      assert((await page.$eval('#page p.muted', (e) => e.textContent)).includes('Focus 10 min'), 'summary text stale');
     }],
-    ['12. Mod Focus din bară: task + subtaskuri, toggle, Esc', async () => {
+    ['12. Focus Mode from bar: task + subtasks, toggle, Esc closes', async () => {
       await go(page, '#/tasks');
       await act('Alpha', 'timer');
-      await page.click('#timerbar [data-t="toggle"]'); await sleep(200); // pauza, ca sa nu curga
+      await page.click('#timerbar [data-t="toggle"]'); await sleep(200);
       await page.click('#timerbar [data-t="focus"]'); await sleep(400);
-      assert(await page.$('.focus'), 'overlay nu s-a deschis');
-      assert((await page.$eval('.focus .focus-task', (e) => e.textContent.trim())) === 'Alpha', 'task greșit în Focus');
+      assert(await page.$('.focus'), 'overlay did not open');
+      assert((await page.$eval('.focus .focus-task', (e) => e.textContent.trim())) === 'Alpha', 'wrong task in Focus Mode');
       const subs = await page.$$eval('.focus .focus-sub', (l) => l.map((e) => e.textContent.trim()));
-      assert(subs.length === 1 && subs[0] === 'Sub1', `subtaskuri: ${subs}`);
+      assert(subs.length === 1 && subs[0] === 'Sub1', `subtasks: ${subs}`);
       const sub1 = one(await state(), 'Sub1');
       await page.click(`.focus [data-sub="${sub1.id}"]`); await sleep(400);
-      assert(one(await state(), 'Sub1').done === (sub1.done ? 0 : 1), 'toggle subtask nu merge');
-      assert(await page.$('.focus'), 'overlay închis după toggle');
+      assert(one(await state(), 'Sub1').done === (sub1.done ? 0 : 1), 'subtask toggle failed');
+      assert(await page.$('.focus'), 'overlay closed after toggle');
       const cls = await page.$eval(`.focus [data-sub="${sub1.id}"]`, (e) => e.className);
-      assert(cls.includes('done') === !sub1.done, `clasă: ${cls}`);
+      assert(cls.includes('done') === !sub1.done, `class: ${cls}`);
       await page.keyboard.press('Escape'); await sleep(200);
-      assert(!(await page.$('.focus')), 'Esc nu închide');
+      assert(!(await page.$('.focus')), 'Esc did not close Focus Mode');
     }],
-    ['12b. Mod Focus din pagina Timer + butonul X', async () => {
+    ['12b. Focus Mode from Timer page + close X button', async () => {
       await go(page, '#/timer');
       await page.click('#page [data-t="focus"]'); await sleep(300);
-      assert((await page.$$('.focus')).length === 1, 'overlay nu s-a deschis (sau dublu)');
+      assert((await page.$$('.focus')).length === 1, 'overlay did not open (or duplicated)');
       await page.click('#timerbar [data-t="focus"]').catch(() => {}); await sleep(200);
-      assert((await page.$$('.focus')).length === 1, 'overlay dublat');
+      assert((await page.$$('.focus')).length === 1, 'overlay duplicated');
       await page.click('.focus [data-f="close"]'); await sleep(200);
-      assert(!(await page.$('.focus')), 'X nu închide');
+      assert(!(await page.$('.focus')), 'X button did not close Focus Mode');
       await page.click('#timerbar [data-t="stop"]'); await sleep(300);
     }],
-    ['13. fără erori în consolă', async () => assert(!consoleErrors.length, consoleErrors.join('\n'))],
-    ['server fără erori interne', async () => assert(!/Error/.test(srv.stderr()), srv.stderr())],
+    ['13. zero console errors', async () => assert(!consoleErrors.length, consoleErrors.join('\n'))],
+    ['server stderr clean', async () => assert(!/Error/.test(srv.stderr()), srv.stderr())],
   ]);
-  if (findings.length) console.log('\nObservații:\n- ' + findings.join('\n- '));
 } finally {
   try { await browser?.close(); } catch { /* */ }
   srv.stop();

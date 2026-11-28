@@ -1,4 +1,4 @@
-// Server local: API JSON + fisiere statice. Ruleaza doar pe 127.0.0.1.
+// Local HTTP server: JSON API + static assets. Binds strictly to 127.0.0.1.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -12,13 +12,13 @@ const ROOT = path.join(__dirname, '..');
 const PUBLIC = path.join(ROOT, 'public');
 const DATA = path.join(ROOT, 'data');
 const URL_SELF = `http://localhost:${PORT}`;
-// Cu TRACKLIST_DB (teste) backup-urile stau langa baza de test, nu in data/
+// When TRACKLIST_DB is set (tests/demo), backups stay next to that DB instead of data/
 const BACKUPS = process.env.TRACKLIST_DB ? path.join(path.dirname(process.env.TRACKLIST_DB), 'backups') : path.join(DATA, 'backups');
 
 fs.mkdirSync(DATA, { recursive: true });
 const db = open(process.env.TRACKLIST_DB || path.join(DATA, 'tracklist.db'));
 
-// Campuri permise per tabel. "!" = obligatoriu, "?" = poate fi null
+// Allowed fields per table. "!" = required, "?" = nullable
 const FIELDS = {
   tasks: { title: 'str!', done: 'bool', priority: 'int', due: 'date?', label: 'str?', parent_id: 'int?', recurrence: 'enum:none,daily,weekly' },
   time_entries: { task_id: 'int?', kind: 'enum:focus,stopwatch', seconds: 'posint!', day: 'date!' },
@@ -34,10 +34,11 @@ const FIELDS = {
   habits: { name: 'str!' },
 };
 
-// Setari permise si valoarea maxima (minim 1)
+// Allowed numeric settings and their upper bounds (minimum 1)
 const LIMITS = { pomo_focus: 180, pomo_break: 60, pomo_long: 90, pomo_every: 12 };
+const CURRENCIES = ['USD', 'EUR', 'GBP', 'RON'];
 
-// Coloane in plus fata de FIELDS, prezente doar in exporturi (id-uri, marcaje de timp etc.)
+// Extra columns allowed only during JSON import (ids, timestamps, flags)
 const IMPORT_EXTRA = {
   tasks: { id: 'posint!', completed_at: 'ts?', created_at: 'ts?', spawned: 'bool' },
   time_entries: { id: 'posint!', created_at: 'ts?' },
@@ -58,24 +59,24 @@ function coerce(key, rule, v) {
   const nullable = rule.includes('?');
   if (v === null || v === undefined || v === '') {
     if (nullable) return null;
-    throw new HttpError(400, `Câmpul "${key}" este obligatoriu`);
+    throw new HttpError(400, `Field "${key}" is required`);
   }
   const base = rule.replace(/[!?]/g, '');
   if (base === 'str') {
     const s = String(v).trim();
-    if (!s && !nullable) throw new HttpError(400, `Câmpul "${key}" este gol`);
+    if (!s && !nullable) throw new HttpError(400, `Field "${key}" cannot be empty`);
     return s.slice(0, 100000) || null;
   }
   if (base === 'bool') return v ? 1 : 0;
-  // int, posint (>0), day (1-31), num, pos (>0, 2 zecimale), nneg (>=0, 2 zecimale)
+  // int, posint (>0), day (1-31), num, pos (>0, 2 decimals), nneg (>=0, 2 decimals)
   if (['int', 'posint', 'day', 'num', 'pos', 'nneg'].includes(base)) {
     const n = Number(v);
-    if (!Number.isFinite(n) || Math.abs(n) > 1e12) throw new HttpError(400, `Câmpul "${key}" trebuie să fie număr`);
+    if (!Number.isFinite(n) || Math.abs(n) > 1e12) throw new HttpError(400, `Field "${key}" must be a valid number`);
     const isInt = ['int', 'posint', 'day'].includes(base);
     const r = isInt ? Math.round(n) : Math.round(n * 100) / 100;
-    if ((base === 'pos' || base === 'posint') && r <= 0) throw new HttpError(400, `Câmpul "${key}" trebuie să fie mai mare ca 0`);
-    if (base === 'nneg' && r < 0) throw new HttpError(400, `Câmpul "${key}" nu poate fi negativ`);
-    if (base === 'day' && (r < 1 || r > 31)) throw new HttpError(400, `Ziua trebuie să fie între 1 și 31`);
+    if ((base === 'pos' || base === 'posint') && r <= 0) throw new HttpError(400, `Field "${key}" must be greater than 0`);
+    if (base === 'nneg' && r < 0) throw new HttpError(400, `Field "${key}" cannot be negative`);
+    if (base === 'day' && (r < 1 || r > 31)) throw new HttpError(400, 'Day of month must be between 1 and 31');
     return r;
   }
   if (base === 'date') {
@@ -84,22 +85,22 @@ function coerce(key, rule, v) {
       const [y, m, d] = s.split('-').map(Number);
       return localDate(new Date(y, m - 1, d)) === s;
     })();
-    if (!ok) throw new HttpError(400, `Dată invalidă la "${key}"`);
+    if (!ok) throw new HttpError(400, `Invalid date for "${key}"`);
     return s;
   }
   if (base === 'ts') {
     const s = String(v);
-    if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z?$/.test(s)) throw new HttpError(400, `Dată/oră invalidă la "${key}"`);
+    if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z?$/.test(s)) throw new HttpError(400, `Invalid timestamp for "${key}"`);
     return s;
   }
   if (base === 'month') {
     const s = String(v);
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(s)) throw new HttpError(400, `Lună invalidă la "${key}"`);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(s)) throw new HttpError(400, `Invalid month for "${key}"`);
     return s;
   }
   if (base.startsWith('enum')) {
     const opts = base.split(':')[1].split(',');
-    if (!opts.includes(v)) throw new HttpError(400, `Valoare invalidă la "${key}"`);
+    if (!opts.includes(v)) throw new HttpError(400, `Invalid value for "${key}"`);
     return v;
   }
   return v;
@@ -110,26 +111,37 @@ function clean(table, body, partial) {
   const out = {};
   for (const [key, rule] of Object.entries(spec)) {
     if (key in body) out[key] = coerce(key, rule, body[key]);
-    else if (!partial && rule.includes('!')) throw new HttpError(400, `Câmpul "${key}" este obligatoriu`);
+    else if (!partial && rule.includes('!')) throw new HttpError(400, `Field "${key}" is required`);
   }
-  if (!Object.keys(out).length) throw new HttpError(400, 'Nimic de salvat');
+  if (!Object.keys(out).length) throw new HttpError(400, 'Nothing to save');
   return out;
 }
 
-// Valideaza un rand din fisierul de import cu aceleasi reguli ca API-ul. null = rand ignorat.
+function cleanSetting(key, value) {
+  if (key === 'currency') {
+    const code = String(value).toUpperCase();
+    if (!CURRENCIES.includes(code)) throw new HttpError(400, `Unsupported currency: ${value}`);
+    return [key, code];
+  }
+  const max = LIMITS[key];
+  if (!max) throw new HttpError(400, `Unknown setting: ${key}`);
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > max) throw new HttpError(400, `Invalid value for ${key} (1-${max})`);
+  return [key, String(n)];
+}
+
+// Validates a row from an imported JSON file using the same rules as the API. null = skip row.
 function cleanImportRow(table, row) {
   if (table === 'settings') {
-    const max = LIMITS[row.key];
-    if (!max) return null; // setarile necunoscute se ignora
-    const n = Number(row.value);
-    if (!Number.isInteger(n) || n < 1 || n > max) throw new HttpError(400, `Valoare invalidă pentru ${row.key} (1-${max})`);
-    return { key: row.key, value: String(n) };
+    if (row.key !== 'currency' && !LIMITS[row.key]) return null; // ignore unknown settings
+    const [key, value] = cleanSetting(row.key, row.value);
+    return { key, value };
   }
   const spec = { ...(FIELDS[table] || {}), ...IMPORT_EXTRA[table] };
   const out = {};
   for (const [key, rule] of Object.entries(spec)) {
     if (key in row) out[key] = coerce(key, rule, row[key]);
-    else if (rule.includes('!')) throw new HttpError(400, `Câmpul "${key}" este obligatoriu`);
+    else if (rule.includes('!')) throw new HttpError(400, `Field "${key}" is required`);
   }
   return out;
 }
@@ -148,13 +160,13 @@ function update(table, id, row) {
   return db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id);
 }
 
-// Bifarea unui task: seteaza completed_at si creeaza urmatoarea aparitie pentru recurente
+// Completing a task sets completed_at and spawns the next occurrence for recurring tasks
 function patchTask(id, row) {
   const before = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
-  if (!before) throw new HttpError(404, 'Task inexistent');
+  if (!before) throw new HttpError(404, 'Task not found');
   if ('done' in row) row.completed_at = row.done ? new Date().toISOString() : null;
   const after = update('tasks', id, row);
-  // spawned = urmatoarea aparitie a fost deja creata (debifare + rebifare nu dubleaza)
+  // spawned = next occurrence was already created (uncheck + recheck won't duplicate)
   if (row.done && !before.done && !before.spawned && after.recurrence !== 'none' && !after.parent_id) {
     const step = after.recurrence === 'daily' ? 1 : 7;
     const base = after.due && after.due > localDate() ? after.due : localDate();
@@ -191,7 +203,7 @@ async function readBody(req, limit = 1_000_000) {
   const chunks = [];
   for await (const c of req) {
     size += c.length;
-    if (size > limit) throw new HttpError(413, 'Cerere prea mare');
+    if (size > limit) throw new HttpError(413, 'Request body too large');
     chunks.push(c);
   }
   if (!chunks.length) return {};
@@ -199,7 +211,7 @@ async function readBody(req, limit = 1_000_000) {
     const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error();
     return v;
-  } catch { throw new HttpError(400, 'JSON invalid'); }
+  } catch { throw new HttpError(400, 'Invalid JSON'); }
 }
 
 async function api(req, res, parts) {
@@ -207,17 +219,12 @@ async function api(req, res, parts) {
   const m = req.method;
   if (m !== 'GET') {
     const origin = req.headers.origin;
-    if (origin && origin !== URL_SELF && origin !== `http://127.0.0.1:${PORT}`) throw new HttpError(403, 'Origine nepermisă');
+    if (origin && origin !== URL_SELF && origin !== `http://127.0.0.1:${PORT}`) throw new HttpError(403, 'Origin not allowed');
   }
   if (table === 'state' && m === 'GET') return state();
   if (table === 'settings' && m === 'PUT') {
     const body = await readBody(req);
-    const rows = Object.entries(body).map(([k, v]) => {
-      if (!LIMITS[k]) throw new HttpError(400, `Setare necunoscută: ${k}`);
-      const n = Number(v);
-      if (!Number.isInteger(n) || n < 1 || n > LIMITS[k]) throw new HttpError(400, `Valoare invalidă pentru ${k} (1-${LIMITS[k]})`);
-      return [k, String(n)];
-    });
+    const rows = Object.entries(body).map(([k, v]) => cleanSetting(k, v));
     const up = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
     for (const [k, v] of rows) up.run(k, v);
     return { ok: true };
@@ -226,7 +233,7 @@ async function api(req, res, parts) {
     const body = await readBody(req);
     const habitId = coerce('habit_id', 'int!', body.habit_id);
     const day = coerce('day', 'date!', body.day);
-    if (!db.prepare('SELECT 1 FROM habits WHERE id = ?').get(habitId)) throw new HttpError(404, 'Obicei inexistent');
+    if (!db.prepare('SELECT 1 FROM habits WHERE id = ?').get(habitId)) throw new HttpError(404, 'Habit not found');
     const del = db.prepare('DELETE FROM habit_logs WHERE habit_id = ? AND day = ?').run(habitId, day);
     if (!del.changes) db.prepare('INSERT INTO habit_logs(habit_id, day) VALUES (?, ?)').run(habitId, day);
     return { done: !del.changes };
@@ -234,19 +241,19 @@ async function api(req, res, parts) {
   if (table === 'export' && m === 'GET') return exportAll(db);
   if (table === 'import' && m === 'POST') {
     const payload = await readBody(req, 20_000_000);
-    const safety = backup(db, BACKUPS, { force: true, tag: 'inainte-import' });
+    const safety = backup(db, BACKUPS, { force: true, tag: 'before-import' });
     return { imported: importAll(db, payload, cleanImportRow), backup: safety };
   }
   if (table === 'wipe' && m === 'POST') {
     const { module } = await readBody(req);
-    const safety = backup(db, BACKUPS, { force: true, tag: `inainte-stergere-${module}` });
+    const safety = backup(db, BACKUPS, { force: true, tag: `before-wipe-${module}` });
     return { ...wipe(db, module, seed), backup: safety };
   }
   if (table === 'backups' && m === 'GET') return { dir: BACKUPS, files: listBackups(BACKUPS) };
   if (table === 'backups' && m === 'POST') return { name: backup(db, BACKUPS, { force: true }) };
-  if (!FIELDS[table]) throw new HttpError(404, 'Rută inexistentă');
+  if (!FIELDS[table]) throw new HttpError(404, 'Route not found');
   const id = idRaw ? Number(idRaw) : null;
-  if (idRaw && !Number.isInteger(id)) throw new HttpError(400, 'ID invalid');
+  if (idRaw && !Number.isInteger(id)) throw new HttpError(400, 'Invalid ID');
 
   if (m === 'POST' && !id) {
     const row = insert(table, clean(table, await readBody(req), false));
@@ -257,14 +264,14 @@ async function api(req, res, parts) {
     const row = clean(table, await readBody(req), true);
     if (table === 'tasks') return patchTask(id, row);
     const out = update(table, id, row);
-    if (!out) throw new HttpError(404, 'Inexistent');
+    if (!out) throw new HttpError(404, 'Not found');
     return out;
   }
   if (m === 'DELETE' && id) {
     db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
     return { ok: true };
   }
-  throw new HttpError(405, 'Metodă nepermisă');
+  throw new HttpError(405, 'Method not allowed');
 }
 
 const MIME = {
@@ -287,18 +294,18 @@ function serveStatic(req, res, pathname) {
   });
 }
 
-// Erori SQLite de constrangere -> 4xx in loc de 500
+// Map SQLite constraint violations to clean 4xx errors instead of 500
 function sqlStatus(e) {
-  if (/UNIQUE/.test(e.message)) return [409, 'Există deja un element cu acest nume'];
-  if (/FOREIGN KEY/.test(e.message)) return [400, 'Referință inexistentă (ex. categorie ștearsă)'];
-  if (/CHECK|NOT NULL/.test(e.message)) return [400, 'Date invalide'];
+  if (/UNIQUE/.test(e.message)) return [409, 'An item with that name already exists'];
+  if (/FOREIGN KEY/.test(e.message)) return [400, 'Referenced record does not exist'];
+  if (/CHECK|NOT NULL/.test(e.message)) return [400, 'Invalid data'];
   return null;
 }
 
-process.on('uncaughtException', (e) => console.error('Eroare neprinsă:', e)); // serverul nu cade
+process.on('uncaughtException', (e) => console.error('Uncaught error:', e));
 
 const server = http.createServer(async (req, res) => {
-  // Protectie DNS rebinding: doar Host local
+  // DNS rebinding protection: accept only local Host headers
   const host = req.headers.host;
   if (host !== `localhost:${PORT}` && host !== `127.0.0.1:${PORT}`) { res.writeHead(421); return res.end(); }
   let pathname;
@@ -314,24 +321,27 @@ const server = http.createServer(async (req, res) => {
     const status = e.status || 500;
     if (status === 500) console.error(e);
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ error: status === 500 ? 'Eroare internă' : e.message }));
+    res.end(JSON.stringify({ error: status === 500 ? 'Internal server error' : e.message }));
   }
 });
 
 function openBrowser() {
-  if (process.argv.includes('--open')) execFile('cmd', ['/c', 'start', '', URL_SELF]);
+  if (!process.argv.includes('--open')) return;
+  if (process.platform === 'win32') execFile('cmd', ['/c', 'start', '', URL_SELF]);
+  else if (process.platform === 'darwin') execFile('open', [URL_SELF]);
+  else execFile('xdg-open', [URL_SELF], () => {});
 }
 
 server.on('error', (e) => {
-  // Deja pornit: doar deschide browserul
+  // Already running: just open the browser tab
   if (e.code === 'EADDRINUSE') { openBrowser(); setTimeout(() => process.exit(0), 500); return; }
   throw e;
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Tracklist rulează la ${URL_SELF}  (închide fereastra ca să oprești)`);
+  console.log(`Tracklist is running at ${URL_SELF}  (close this window to stop)`);
   openBrowser();
-  // Backup zilnic: la pornire si verificare din ora in ora
-  const daily = () => { try { const n = backup(db, BACKUPS); if (n) console.log(`Backup creat: ${n}`); } catch (e) { console.error('Backup eșuat:', e.message); } };
+  // Daily backup on startup and hourly check
+  const daily = () => { try { const n = backup(db, BACKUPS); if (n) console.log(`Backup created: ${n}`); } catch (e) { console.error('Backup failed:', e.message); } };
   if (!process.env.TRACKLIST_DB) { daily(); setInterval(daily, 3600000); }
 });

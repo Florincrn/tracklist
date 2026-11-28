@@ -1,5 +1,5 @@
-// Dashboard "Azi": taskurile zilei, timp lucrat, bani ramasi, alerte buget, obiective.
-import { S, api, refresh, toast, mutate, esc, icon, ron, dur, today, longToday } from '../core.js';
+// Today dashboard: daily tasks, logged focus time, monthly cash left, budget alerts, and goals.
+import { S, api, refresh, toast, esc, icon, money, dur, today, longToday } from '../core.js';
 import { taskRow, topTasks, isOverdue, handleTaskAction, quickAdd, taskModal } from './tasks.js';
 import { dayTotals } from './timer.js';
 import { txFor, totals, budgetAlerts, catIcon } from '../finance-data.js';
@@ -25,48 +25,48 @@ export function render() {
 
   return `
   <div class="page-head">
-    <div><h1>Azi</h1><div class="sub" style="text-transform:capitalize">${esc(longToday())}</div></div>
-    <div class="actions"><button class="btn btn-primary" data-act-page="new">${icon('plus')}Task nou</button></div>
+    <div><h1>Today</h1><div class="sub">${esc(longToday())}</div></div>
+    <div class="actions"><button class="btn btn-primary" data-act-page="new">${icon('plus')}New task</button></div>
   </div>
 
   <div class="grid cols-3" style="margin-bottom:16px">
     <div class="card stat">
-      <div class="label">${icon('check-circle')}Taskuri azi</div>
+      <div class="label">${icon('check-circle')}Tasks today</div>
       <div class="value num">${doneToday.length}<span class="faint" style="font-size:20px"> / ${totalToday}</span></div>
       <div class="bar good" style="margin-top:12px"><span style="width:${ratio * 100}%"></span></div>
     </div>
     <div class="card stat">
-      <div class="label">${icon('timer')}Timp lucrat azi</div>
+      <div class="label">${icon('timer')}Focus time today</div>
       <div class="value num">${dur(secs)}</div>
-      <div class="foot">${timer.state.running ? `Timer pornit · <a href="#/timer" style="color:var(--accent)">vezi</a>` : 'Pornește timerul de pe un task'}</div>
+      <div class="foot">${timer.state.running ? `Timer running · <a href="#/timer" style="color:var(--accent)">view</a>` : 'Click play on any task to start'}</div>
     </div>
     <div class="card stat hero-card">
-      <div class="label">${icon('wallet')}Îți rămâne luna asta</div>
-      <div class="value num ${month.left < 0 ? 'bad' : ''}">${ron(month.left)}</div>
-      <div class="foot num"><span class="good">+${ron(month.income)}</span> · −${ron(month.expense)}</div>
+      <div class="label">${icon('wallet')}Left this month</div>
+      <div class="value num ${month.left < 0 ? 'bad' : ''}">${money(month.left)}</div>
+      <div class="foot num"><span class="good">+${money(month.income)}</span> · −${money(month.expense)}</div>
     </div>
   </div>
 
   <div class="grid split-r">
     <div class="card">
-      <div class="card-head"><h2>De făcut azi</h2><a class="btn btn-ghost btn-sm" href="#/tasks">Toate taskurile ${icon('arrow-right')}</a></div>
+      <div class="card-head"><h2>On your plate today</h2><a class="btn btn-ghost btn-sm" href="#/tasks">All tasks ${icon('arrow-right')}</a></div>
       <form class="quick" data-quick>
-        <input class="input" placeholder="Ce mai ai de făcut azi?" maxlength="300" aria-label="Task nou pentru azi">
-        <button class="btn" type="submit">${icon('plus')}Adaugă</button>
+        <input class="input" placeholder="What needs to get done today?" maxlength="300" aria-label="New task for today">
+        <button class="btn" type="submit">${icon('plus')}Add</button>
       </form>
       ${overdue.length ? `
-        <div class="section-label"><span class="bad">${icon('warning')} Rămase din zilele trecute (${overdue.length})</span>
-          <button class="btn btn-sm" data-act-page="rollover">Mută toate pe azi</button></div>
+        <div class="section-label"><span class="bad">${icon('warning')} Carried over from earlier (${overdue.length})</span>
+          <button class="btn btn-sm" data-act-page="rollover">Move all to today</button></div>
         <div class="list">${overdue.map(taskRow).join('')}</div>` : ''}
-      ${dueToday.length || overdue.length ? '' : `<div class="empty">${icon('sun')}Nimic programat pentru azi. Adaugă primul task.</div>`}
-      ${dueToday.length ? `${overdue.length ? '<div class="section-label">Azi</div>' : ''}<div class="list">${dueToday.map(taskRow).join('')}</div>` : ''}
-      ${doneToday.length ? `<div class="section-label">Făcute azi (${doneToday.length})</div><div class="list">${doneToday.map(taskRow).join('')}</div>` : ''}
+      ${dueToday.length || overdue.length ? '' : `<div class="empty">${icon('sun')}Nothing scheduled for today yet. Add your first task above.</div>`}
+      ${dueToday.length ? `${overdue.length ? '<div class="section-label">Today</div>' : ''}<div class="list">${dueToday.map(taskRow).join('')}</div>` : ''}
+      ${doneToday.length ? `<div class="section-label">Done today (${doneToday.length})</div><div class="list">${doneToday.map(taskRow).join('')}</div>` : ''}
     </div>
 
     <div class="stack">
       ${videosToday.length ? `
       <div class="card">
-        <div class="card-head"><h2>Content programat azi</h2><a class="btn btn-ghost btn-sm" href="#/content">Content ${icon('arrow-right')}</a></div>
+        <div class="card-head"><h2>Scheduled content today</h2><a class="btn btn-ghost btn-sm" href="#/content">Content ${icon('arrow-right')}</a></div>
         ${videosToday.map((v) => `
           <a class="row" href="#/content/${v.id}">
             <span class="tx-icon" style="color:var(--accent)">${icon('video-camera')}</span>
@@ -75,33 +75,33 @@ export function render() {
       </div>` : ''}
       ${S.data.habits.length ? `
       <div class="card">
-        <div class="card-head"><h2>Obiceiuri azi</h2><a class="btn btn-ghost btn-sm" href="#/obiceiuri">Toate ${icon('arrow-right')}</a></div>
+        <div class="card-head"><h2>Habits today</h2><a class="btn btn-ghost btn-sm" href="#/habits">All ${icon('arrow-right')}</a></div>
         <div class="list">${S.data.habits.map(habitQuickRow).join('')}</div>
       </div>` : ''}
       ${alerts.length ? `
       <div class="card">
-        <div class="card-head"><h2>Atenție la buget</h2><a class="btn btn-ghost btn-sm" href="#/finance">Finance ${icon('arrow-right')}</a></div>
+        <div class="card-head"><h2>Budget alerts</h2><a class="btn btn-ghost btn-sm" href="#/finance">Finance ${icon('arrow-right')}</a></div>
         ${alerts.map((c) => `
           <div class="row">
             <span class="tx-icon" style="color:${c.ratio >= 1 ? 'var(--bad)' : 'var(--warn)'}">${icon(catIcon(c.name))}</span>
             <div class="grow"><div class="title">${esc(c.name)}</div>
-              <div class="meta num">${ron(c.total)} din ${ron(c.budget)}${c.ratio >= 1 ? ' · depășit' : ''}</div>
+              <div class="meta num">${money(c.total)} of ${money(c.budget)}${c.ratio >= 1 ? ' · over budget' : ''}</div>
               <div class="bar ${c.ratio >= 1 ? 'bad' : 'warn'}" style="margin-top:6px"><span style="width:${Math.min(100, c.ratio * 100)}%"></span></div></div>
           </div>`).join('')}
       </div>` : ''}
       <div class="card">
-        <div class="card-head"><h2>Timp pe taskuri azi</h2></div>
+        <div class="card-head"><h2>Time by task today</h2></div>
         ${byTask.size ? [...byTask.entries()].sort((a, b) => b[1] - a[1]).map(([id, s]) => `
-          <div class="row"><div class="grow title">${esc(S.data.tasks.find((t) => t.id === id)?.title || 'Fără task')}</div><span class="amount num">${dur(s)}</span></div>`).join('')
-          : `<div class="empty">${icon('timer')}Încă nicio sesiune azi.</div>`}
+          <div class="row"><div class="grow title">${esc(S.data.tasks.find((t) => t.id === id)?.title || 'Unassigned')}</div><span class="amount num">${dur(s)}</span></div>`).join('')
+          : `<div class="empty">${icon('timer')}No focus sessions logged yet today.</div>`}
       </div>
       <div class="card">
-        <div class="card-head"><h2>Obiective</h2><a class="btn btn-ghost btn-sm" href="#/finance">Gestionează ${icon('arrow-right')}</a></div>
+        <div class="card-head"><h2>Savings goals</h2><a class="btn btn-ghost btn-sm" href="#/finance">Manage ${icon('arrow-right')}</a></div>
         ${goals.length ? goals.map((g) => {
           const r = g.target > 0 ? Math.min(1, g.saved / g.target) : 0;
           return `<div style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;font-size:13px"><b>${esc(g.name)}</b><span class="muted num">${Math.round(r * 100)}%</span></div>
             <div class="bar ${r >= 1 ? 'good' : ''}" style="margin-top:6px"><span style="width:${r * 100}%"></span></div></div>`;
-        }).join('') : `<div class="empty">${icon('piggy-bank')}Setează un obiectiv în Finance.</div>`}
+        }).join('') : `<div class="empty">${icon('piggy-bank')}Create a savings goal in Finance.</div>`}
       </div>
     </div>
   </div>`;
@@ -118,7 +118,7 @@ export function bind(root) {
       await refresh();
       S.rerender();
       const failed = results.filter((r) => r.status === 'rejected').length;
-      if (failed) toast(`${failed} taskuri nu au putut fi mutate`, 'error');
+      if (failed) toast(`Could not move ${failed} task(s)`, 'error');
       return;
     }
     const hb = e.target.closest('[data-act="habit-today"]');

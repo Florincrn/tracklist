@@ -1,4 +1,4 @@
-// Router pe hash, sidebar si pornire.
+// Hash router, sidebar navigation, and app bootstrap.
 import { S, refresh, icon, today, toast } from './core.js';
 import { mountTimerBar } from './timer.js';
 import * as todayPage from './pages/today.js';
@@ -11,22 +11,30 @@ import * as habitsPage from './pages/habits.js';
 import * as reportPage from './pages/report.js';
 
 const ROUTES = [
-  { path: 'azi', label: 'Azi', icon: 'house', page: todayPage },
+  { path: 'today', label: 'Today', icon: 'house', page: todayPage },
   { path: 'tasks', label: 'Tasks', icon: 'list-checks', page: tasksPage },
   { path: 'finance', label: 'Finance', icon: 'wallet', page: financePage },
   { path: 'timer', label: 'Timer', icon: 'timer', page: timerPage },
-  { path: 'obiceiuri', label: 'Obiceiuri', icon: 'plant', page: habitsPage },
+  { path: 'habits', label: 'Habits', icon: 'plant', page: habitsPage },
   { path: 'content', label: 'Content', icon: 'video-camera', page: contentPage },
-  { path: 'raport', label: 'Raport', icon: 'chart-bar', page: reportPage },
-  { path: 'setari', label: 'Setări', icon: 'gear-six', page: settingsPage },
+  { path: 'report', label: 'Report', icon: 'chart-bar', page: reportPage },
+  { path: 'settings', label: 'Settings', icon: 'gear-six', page: settingsPage },
 ];
+
+const LEGACY_ALIASES = {
+  azi: 'today',
+  obiceiuri: 'habits',
+  raport: 'report',
+  setari: 'settings',
+};
 
 const pageEl = document.getElementById('page');
 const navEl = document.getElementById('nav');
 let lastPath = null;
 
 function current() {
-  const [p, param] = (location.hash.replace(/^#\/?/, '') || 'azi').split('/');
+  const [raw, param] = (location.hash.replace(/^#\/?/, '') || 'today').split('/');
+  const p = LEGACY_ALIASES[raw] || raw;
   const route = ROUTES.find((r) => r.path === p) || ROUTES[0];
   return { route, param: route.path === p ? param : undefined };
 }
@@ -36,7 +44,7 @@ function renderNav(route) {
   navEl.innerHTML = ROUTES.map((r) => `
     <a href="#/${r.path}" class="${r === route ? 'active' : ''}" ${r === route ? 'aria-current="page"' : ''}>
       ${icon(r.icon)}<span>${r.label}</span>
-      ${r.path === 'azi' && open ? `<span class="badge num">${open}</span>` : ''}
+      ${r.path === 'today' && open ? `<span class="badge num">${open}</span>` : ''}
     </a>`).join('');
 }
 
@@ -44,14 +52,14 @@ function render() {
   const { route, param } = current();
   const key = `${route.path}/${param ?? ''}`;
   renderNav(route);
-  // Nu redesena editorul cat timp are modificari nesalvate (pierde cursorul)
+  // Skip re-render while an editor has unsaved edits or focus (preserves cursor)
   if (lastPath === key && route.page.isDirty?.()) return;
   const scroll = window.scrollY;
   const view = document.createElement('div');
   view.innerHTML = route.page.render(param);
   pageEl.replaceChildren(view);
   route.page.bind(view, param);
-  // Animatie doar la schimbarea paginii, nu la fiecare actualizare
+  // Play enter animation only on route change, not state refresh
   if (lastPath !== key) {
     pageEl.style.animation = 'none';
     void pageEl.offsetWidth;
@@ -66,7 +74,7 @@ function render() {
 S.rerender = render;
 window.addEventListener('hashchange', render);
 
-// Re-incarca datele cand se schimba ziua (rollover, recurente)
+// Reload data on midnight rollover (recurring transactions & overdue tasks)
 let day = today();
 setInterval(async () => {
   if (today() !== day) {
@@ -82,7 +90,7 @@ setInterval(async () => {
     render();
     mountTimerBar(document.getElementById('timerbar'));
   } catch (e) {
-    pageEl.innerHTML = '<div class="empty">Nu mă pot conecta la server. Pornește aplicația din start.bat.</div>';
+    pageEl.innerHTML = '<div class="empty">Cannot connect to the local server. Start Tracklist via start.bat or npm start.</div>';
     toast(e.message, 'error');
   }
 })();

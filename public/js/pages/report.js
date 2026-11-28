@@ -1,9 +1,9 @@
-// Raport saptamanal: taskuri facute, timp lucrat, bani, obiceiuri, videoclipuri.
-import { S, esc, icon, ron, dur, today, addDays, parseDate } from '../core.js';
+// Weekly report: completed tasks, logged focus time, cash flow, habits, and posted videos.
+import { S, esc, icon, money, dur, today, addDays, parseDate } from '../core.js';
 import { catName } from '../finance-data.js';
 import { isDone } from './habits.js';
 
-let offset = 0; // 0 = saptamana curenta
+let offset = 0; // 0 = current week
 
 function weekStart() {
   const d = parseDate(today());
@@ -21,8 +21,8 @@ export function render() {
   const a = weekStart();
   const b = addDays(a, 6);
   const days = Array.from({ length: 7 }, (_, i) => addDays(a, i));
-  const fmt = new Intl.DateTimeFormat('ro-RO', { day: 'numeric', month: 'short' });
-  const wd = new Intl.DateTimeFormat('ro-RO', { weekday: 'short' });
+  const fmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+  const wd = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
 
   const tasksDone = S.data.tasks.filter((t) => t.done && t.completed_at && inRange(localDay(t.completed_at), a, b));
   const time = S.data.time.filter((e) => inRange(e.day, a, b));
@@ -37,7 +37,7 @@ export function render() {
   const perCat = new Map();
   tx.filter((t) => t.type === 'expense').forEach((t) => perCat.set(t.category_id, (perCat.get(t.category_id) || 0) + t.amount));
   const habits = S.data.habits;
-  // Doar zilele trecute + azi: zilele viitoare din saptamana curenta nu scad procentul
+  // Count only elapsed days up to today so future days in the current week don't drag down completion %
   const elapsed = days.filter((d) => d <= today());
   const habitPct = habits.length && elapsed.length
     ? habits.reduce((s, h) => s + elapsed.filter((d) => isDone(h.id, d)).length, 0) / (habits.length * elapsed.length) : 0;
@@ -46,40 +46,40 @@ export function render() {
 
   return `
   <div class="page-head">
-    <div><h1>Raport săptămânal</h1><div class="sub">${fmt.format(parseDate(a))} - ${fmt.format(parseDate(b))}</div></div>
+    <div><h1>Weekly report</h1><div class="sub">${fmt.format(parseDate(a))} – ${fmt.format(parseDate(b))}</div></div>
     <div class="actions">
-      <button class="icon-btn" data-week="-1" title="Săptămâna anterioară">${icon('caret-left')}</button>
-      <button class="btn btn-sm" data-week="0" ${offset === 0 ? 'disabled' : ''}>Săptămâna asta</button>
-      <button class="icon-btn" data-week="1" title="Săptămâna următoare" ${offset >= 0 ? 'disabled' : ''}>${icon('caret-right')}</button>
+      <button class="icon-btn" data-week="-1" title="Previous week">${icon('caret-left')}</button>
+      <button class="btn btn-sm" data-week="0" ${offset === 0 ? 'disabled' : ''}>This week</button>
+      <button class="icon-btn" data-week="1" title="Next week" ${offset >= 0 ? 'disabled' : ''}>${icon('caret-right')}</button>
     </div>
   </div>
   <div class="grid cols-4" style="margin-bottom:16px">
-    <div class="card stat"><div class="label">${icon('check-circle')}Taskuri făcute</div><div class="value num">${tasksDone.length}</div></div>
-    <div class="card stat"><div class="label">${icon('timer')}Timp lucrat</div><div class="value num">${dur(totalSec)}</div></div>
-    <div class="card stat"><div class="label">${icon('wallet')}Bilanț săptămână</div><div class="value num ${income - expense < 0 ? 'bad' : ''}">${ron(income - expense)}</div>
-      <div class="foot num"><span class="good">+${ron(income)}</span> · −${ron(expense)}</div></div>
-    <div class="card stat"><div class="label">${icon('plant')}Obiceiuri</div><div class="value num">${Math.round(habitPct * 100)}%</div>
-      <div class="foot">${posted.length} video postate din ${planned.length} programate</div></div>
+    <div class="card stat"><div class="label">${icon('check-circle')}Tasks done</div><div class="value num">${tasksDone.length}</div></div>
+    <div class="card stat"><div class="label">${icon('timer')}Focus time</div><div class="value num">${dur(totalSec)}</div></div>
+    <div class="card stat"><div class="label">${icon('wallet')}Weekly net</div><div class="value num ${income - expense < 0 ? 'bad' : ''}">${money(income - expense)}</div>
+      <div class="foot num"><span class="good">+${money(income)}</span> · −${money(expense)}</div></div>
+    <div class="card stat"><div class="label">${icon('plant')}Habits</div><div class="value num">${Math.round(habitPct * 100)}%</div>
+      <div class="foot">${posted.length} of ${planned.length} scheduled videos posted</div></div>
   </div>
   <div class="grid split-r">
     <div class="stack">
-      <div class="card"><div class="card-head"><h2>Timp pe zile</h2></div>
+      <div class="card"><div class="card-head"><h2>Time by day</h2></div>
         <div class="week-bars">${days.map((d, i) => `
           <div class="col ${d === today() ? 'today' : ''}" title="${dur(perDay[i])}">
             <small class="num">${perDay[i] ? dur(perDay[i]) : ''}</small>
             <div class="b" style="height:${(perDay[i] / maxDay) * 100}%"></div>
             <small>${wd.format(parseDate(d)).replace('.', '')}</small></div>`).join('')}</div></div>
-      <div class="card"><div class="card-head"><h2>Taskuri făcute</h2></div>
+      <div class="card"><div class="card-head"><h2>Completed tasks</h2></div>
         ${tasksDone.length ? tasksDone.map((t) => `<div class="row"><span class="check on" style="cursor:default">${icon('check')}</span><div class="grow title">${esc(t.title)}</div>${t.label ? `<span class="chip">${esc(t.label)}</span>` : ''}</div>`).join('')
-          : `<div class="empty">${icon('list-checks')}Niciun task terminat săptămâna asta.</div>`}</div>
+          : `<div class="empty">${icon('list-checks')}No tasks completed this week.</div>`}</div>
     </div>
     <div class="stack">
-      <div class="card"><div class="card-head"><h2>Timp pe taskuri</h2></div>
-        ${perTask.size ? [...perTask.entries()].sort((x, y) => y[1] - x[1]).map(([id, s]) => `<div class="row"><div class="grow title">${esc(S.data.tasks.find((t) => t.id === id)?.title || 'Fără task')}</div><span class="amount num">${dur(s)}</span></div>`).join('')
-          : `<div class="empty">${icon('timer')}Nicio sesiune.</div>`}</div>
-      <div class="card"><div class="card-head"><h2>Cheltuieli pe categorii</h2></div>
-        ${perCat.size ? [...perCat.entries()].sort((x, y) => y[1] - x[1]).map(([id, s]) => `<div class="row"><div class="grow title">${esc(catName(id))}</div><span class="amount num">${ron(s)}</span></div>`).join('')
-          : `<div class="empty">${icon('receipt')}Nicio cheltuială.</div>`}</div>
+      <div class="card"><div class="card-head"><h2>Time by task</h2></div>
+        ${perTask.size ? [...perTask.entries()].sort((x, y) => y[1] - x[1]).map(([id, s]) => `<div class="row"><div class="grow title">${esc(S.data.tasks.find((t) => t.id === id)?.title || 'Unassigned')}</div><span class="amount num">${dur(s)}</span></div>`).join('')
+          : `<div class="empty">${icon('timer')}No focus sessions logged.</div>`}</div>
+      <div class="card"><div class="card-head"><h2>Spending by category</h2></div>
+        ${perCat.size ? [...perCat.entries()].sort((x, y) => y[1] - x[1]).map(([id, s]) => `<div class="row"><div class="grow title">${esc(catName(id))}</div><span class="amount num">${money(s)}</span></div>`).join('')
+          : `<div class="empty">${icon('receipt')}No expenses logged.</div>`}</div>
     </div>
   </div>`;
 }

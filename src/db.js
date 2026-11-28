@@ -1,4 +1,4 @@
-// Schema SQLite + seed. Foloseste node:sqlite (inclus in Node 22.13+), fara dependinte.
+// SQLite schema & seed. Uses Node's built-in node:sqlite (Node 22.13+), zero runtime dependencies.
 const { DatabaseSync } = require('node:sqlite');
 
 const SCHEMA = `
@@ -84,20 +84,20 @@ CREATE TABLE IF NOT EXISTS settings(
 );
 `;
 
-const DEFAULT_CATEGORIES = ['Mâncare', 'Abonamente', 'Transport', 'Chirie/Utilități'];
+const DEFAULT_CATEGORIES = ['Food & Groceries', 'Subscriptions', 'Transport', 'Rent & Utilities'];
 
 function open(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
-  // Migrari pentru baze create de versiuni mai vechi
+  // Migrations for databases created by older versions
   const taskCols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   if (!taskCols.includes('spawned')) db.exec('ALTER TABLE tasks ADD COLUMN spawned INTEGER NOT NULL DEFAULT 0');
   seed(db);
   return db;
 }
 
-// Categoriile implicite, doar daca nu exista niciuna
+// Seed default expense categories only when none exist
 function seed(db) {
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM categories').get();
   if (n === 0) {
@@ -106,7 +106,7 @@ function seed(db) {
   }
 }
 
-// Data locala YYYY-MM-DD (nu UTC)
+// Local calendar date YYYY-MM-DD (not UTC)
 function localDate(d = new Date()) {
   const p = (x) => String(x).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -117,9 +117,8 @@ function addDays(iso, days) {
   return localDate(new Date(y, m - 1, d + days));
 }
 
-// Genereaza tranzactiile recurente scadente in luna curenta
-// Recupereaza si lunile in care aplicatia n-a fost deschisa (de la last_month+1 pana azi).
-// O recurenta noua incepe din luna curenta.
+// Generates due recurring transactions for the current month and catches up missed months
+// (from last_month + 1 through today). Newly added rules start in the current month.
 function runRecurring(db, now = new Date()) {
   const today = localDate(now);
   const month = today.slice(0, 7);

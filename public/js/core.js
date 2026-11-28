@@ -1,4 +1,4 @@
-// Stare globala, API, formatare, modal si toast-uri.
+// Global state, API helpers, formatting, modals, and toasts.
 export const S = { data: null, rerender: () => {} };
 
 export async function api(method, url, body) {
@@ -8,8 +8,8 @@ export async function api(method, url, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   let out = null;
-  try { out = await res.json(); } catch { /* fara corp */ }
-  if (!res.ok) throw new Error(out?.error || `Eroare ${res.status}`);
+  try { out = await res.json(); } catch { /* empty body */ }
+  if (!res.ok) throw new Error(out?.error || `Error ${res.status}`);
   return out;
 }
 
@@ -17,7 +17,7 @@ export async function refresh() {
   S.data = await api('GET', '/api/state');
 }
 
-// Modifica date, reincarca starea si redeseneaza
+// Mutates data, reloads server state, and re-renders active view
 export async function mutate(method, url, body) {
   try {
     const out = await api(method, url, body);
@@ -33,13 +33,30 @@ export async function mutate(method, url, body) {
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const icon = (name, extra = '') => `<i class="ph ph-${name} ${extra}"></i>`;
 
-// Sume intregi fara zecimale, altfel mereu 2 zecimale (12,50 RON)
-const ronInt = new Intl.NumberFormat('ro-RO', { style: 'currency', currency: 'RON', maximumFractionDigits: 0 });
-const ronDec = new Intl.NumberFormat('ro-RO', { style: 'currency', currency: 'RON', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const ron = (n) => {
+export function currencyCode() {
+  return setting('currency', 'USD');
+}
+
+const fmtCache = new Map();
+function moneyFormatters(code) {
+  let pair = fmtCache.get(code);
+  if (!pair) {
+    pair = [
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: code, maximumFractionDigits: 0 }),
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: code, minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    ];
+    fmtCache.set(code, pair);
+  }
+  return pair;
+}
+
+// Whole numbers drop decimals ($1,000); fractional amounts always keep 2 decimals ($12.50)
+export const money = (n) => {
   const v = Math.round((n || 0) * 100) / 100 || 0;
-  return (Number.isInteger(v) ? ronInt : ronDec).format(v);
+  const [whole, dec] = moneyFormatters(currencyCode());
+  return (Number.isInteger(v) ? whole : dec).format(v);
 };
+export const ron = money;
 
 export function localDate(d = new Date()) {
   const p = (x) => String(x).padStart(2, '0');
@@ -60,17 +77,17 @@ export function parseDate(iso) {
   return new Date(y, m - 1, d);
 }
 
-const dayFmt = new Intl.DateTimeFormat('ro-RO', { weekday: 'short', day: 'numeric', month: 'short' });
+const dayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 export function fmtDate(iso) {
   if (!iso) return '';
   const t = today();
-  if (iso === t) return 'Azi';
-  if (iso === addDays(t, 1)) return 'Mâine';
-  if (iso === addDays(t, -1)) return 'Ieri';
+  if (iso === t) return 'Today';
+  if (iso === addDays(t, 1)) return 'Tomorrow';
+  if (iso === addDays(t, -1)) return 'Yesterday';
   return dayFmt.format(parseDate(iso));
 }
-export const monthName = (ym) => new Intl.DateTimeFormat('ro-RO', { month: 'long', year: 'numeric' }).format(parseDate(`${ym}-01`));
-export const longToday = () => new Intl.DateTimeFormat('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+export const monthName = (ym) => new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(parseDate(`${ym}-01`));
+export const longToday = () => new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
 
 export function dur(sec) {
   sec = Math.round(sec || 0);
@@ -103,8 +120,8 @@ export function toast(msg, kind = '') {
   setTimeout(() => el.remove(), 3200);
 }
 
-// Modal generic cu formular. fields: HTML; onSubmit(obj) poate arunca eroare.
-export function openModal({ title, fields, submit = 'Salvează', onSubmit, onOpen }) {
+// Generic form modal. fields: HTML string; onSubmit(obj) may throw to display an inline error.
+export function openModal({ title, fields, submit = 'Save', onSubmit, onOpen }) {
   const dlg = document.getElementById('modal');
   dlg.innerHTML = `
     <form method="dialog" novalidate>
@@ -112,7 +129,7 @@ export function openModal({ title, fields, submit = 'Salvează', onSubmit, onOpe
       ${fields}
       <div class="form-error" role="alert"></div>
       <div class="foot">
-        <button type="button" class="btn btn-ghost" data-close>Anulează</button>
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
         <button type="submit" class="btn btn-primary">${esc(submit)}</button>
       </div>
     </form>`;
@@ -123,7 +140,7 @@ export function openModal({ title, fields, submit = 'Salvează', onSubmit, onOpe
   let busy = false;
   form.onsubmit = async (e) => {
     e.preventDefault();
-    if (busy) return; // previne dublu-click / dublu Enter
+    if (busy) return; // prevent double-click / double Enter
     busy = true;
     submitBtn.disabled = true;
     const obj = Object.fromEntries(new FormData(form).entries());
@@ -142,7 +159,7 @@ export function openModal({ title, fields, submit = 'Salvează', onSubmit, onOpe
   dlg.querySelector('input, select, textarea')?.focus();
 }
 
-export function confirmModal(title, text, label = 'Șterge') {
+export function confirmModal(title, text, label = 'Delete') {
   return new Promise((resolve) => {
     let ok = false;
     openModal({

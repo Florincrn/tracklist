@@ -1,8 +1,9 @@
 {
   "name": "tracklist",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Aplicatie locala: taskuri, finante, timer",
+  "description": "Local-first, zero-dependency personal organizer for tasks, finances, Pomodoro timer, habits, and short-form video planning.",
+  "license": "MIT",
   "main": "src/server.js",
   "engines": {
     "node": ">=22.13"

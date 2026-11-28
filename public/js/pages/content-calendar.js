@@ -1,14 +1,14 @@
-// Calendar lunar pentru videoclipuri + lista de idei neprogramate.
+// Monthly publishing calendar + unscheduled video ideas queue.
 import { S, esc, icon, thisMonth, shiftMonth, monthName, today, localDate, openModal, optionList, mutate } from '../core.js';
 import { videoCard, newVideoModal, statusLabel } from './content.js';
 
 let month = thisMonth();
-const WEEKDAYS = ['Lun', 'Mar', 'Mie', 'Joi', 'Vin', 'Sâm', 'Dum'];
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 function days() {
   const [y, m] = month.split('-').map(Number);
   const first = new Date(y, m - 1, 1);
-  const offset = (first.getDay() + 6) % 7; // luni = 0
+  const offset = (first.getDay() + 6) % 7; // Monday = 0
   const start = new Date(y, m - 1, 1 - offset);
   const total = Math.ceil((offset + new Date(y, m, 0).getDate()) / 7) * 7;
   return Array.from({ length: total }, (_, i) => localDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)));
@@ -21,11 +21,11 @@ export function render() {
   <div class="grid cal-layout">
     <div class="card">
       <div class="card-head">
-        <h2 style="text-transform:capitalize">${esc(monthName(month))}</h2>
+        <h2>${esc(monthName(month))}</h2>
         <div class="actions">
-          <button class="icon-btn" data-cal="prev" title="Luna anterioară">${icon('caret-left')}</button>
-          <button class="btn btn-sm" data-cal="today">Azi</button>
-          <button class="icon-btn" data-cal="next" title="Luna următoare">${icon('caret-right')}</button>
+          <button class="icon-btn" data-cal="prev" title="Previous month">${icon('caret-left')}</button>
+          <button class="btn btn-sm" data-cal="today">Today</button>
+          <button class="icon-btn" data-cal="next" title="Next month">${icon('caret-right')}</button>
         </div>
       </div>
       <div class="cal">
@@ -41,9 +41,9 @@ export function render() {
       </div>
     </div>
     <div class="card" data-drop-unscheduled="1">
-      <div class="card-head"><h2>Idei neprogramate</h2><span class="muted num">${unscheduled.length}</span></div>
-      <p class="muted" style="margin:0 0 12px;font-size:12.5px">Trage o idee pe o zi din calendar. Trage înapoi aici ca s-o scoți din calendar.</p>
-      <div class="stack" style="gap:10px">${unscheduled.map(videoCard).join('') || `<div class="empty">${icon('lightbulb')}Nicio idee în așteptare.</div>`}</div>
+      <div class="card-head"><h2>Unscheduled ideas</h2><span class="muted num">${unscheduled.length}</span></div>
+      <p class="muted" style="margin:0 0 12px;font-size:12.5px">Drag an idea onto any calendar day to schedule it, or drag it back here to unschedule.</p>
+      <div class="stack" style="gap:10px">${unscheduled.map(videoCard).join('') || `<div class="empty">${icon('lightbulb')}No unscheduled ideas waiting.</div>`}</div>
     </div>
   </div>`;
 }
@@ -52,10 +52,10 @@ function dayModal(day) {
   const unscheduled = S.data.videos.filter((v) => !v.date && v.status !== 'posted');
   if (!unscheduled.length) return newVideoModal(day);
   openModal({
-    title: `Programează pe ${day.split('-').reverse().join('.')}`,
-    fields: `<div class="field"><label for="c-v">Alege o idee</label>
-      <select class="input" id="c-v" name="video">${optionList([...unscheduled.map((v) => [v.id, v.title]), ['__new', '+ Video nou']], unscheduled[0].id)}</select></div>`,
-    submit: 'Programează',
+    title: `Schedule for ${day}`,
+    fields: `<div class="field"><label for="c-v">Pick an idea</label>
+      <select class="input" id="c-v" name="video">${optionList([...unscheduled.map((v) => [v.id, v.title]), ['__new', '+ New video']], unscheduled[0].id)}</select></div>`,
+    submit: 'Schedule',
     onSubmit: async (f) => {
       if (f.video === '__new') return setTimeout(() => newVideoModal(day), 0);
       await mutate('PATCH', `/api/videos/${f.video}`, { date: day });

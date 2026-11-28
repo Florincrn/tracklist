@@ -1,4 +1,4 @@
-// Ruleaza toate suitele E2E, una dupa alta (fiecare are portul si baza ei de date).
+// Runs all E2E test suites sequentially (each uses its own temp SQLite DB and port).
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -11,6 +11,6 @@ for (const f of files) {
   const r = spawnSync(process.execPath, [path.join(dir, f)], { stdio: 'inherit', timeout: 600000 });
   summary.push([f, r.status === 0]);
 }
-console.log('\n==== REZUMAT ====');
-for (const [f, ok] of summary) console.log(`${ok ? 'OK  ' : 'FAIL'}  ${f}`);
+console.log('\n==== SUMMARY ====');
+for (const [f, ok] of summary) console.log(`${ok ? 'PASS' : 'FAIL'}  ${f}`);
 process.exit(summary.every(([, ok]) => ok) ? 0 : 1);
